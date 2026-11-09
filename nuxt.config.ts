@@ -23,6 +23,8 @@ export default defineNuxtConfig({
   runtimeConfig: {
     mailgunApiKey: process.env.NUXT_MAILGUN_API_KEY,
     emailFrom: process.env.NUXT_EMAIL_FROM,
+    cmsMailgunDomain: process.env.NUXT_CMS_MAILGUN_DOMAIN || "mg.framecore.se",
+    cmsSessionPassword: "",
     emailTo: process.env.NUXT_EMAIL_TO,
     unsubscribeTo: process.env.NUXT_UNSUBSCRIBE_TO,
     userName: process.env.NUXT_USERNAME,
@@ -43,7 +45,7 @@ export default defineNuxtConfig({
     "@nuxtjs/leaflet",
     "unplugin-icons/nuxt",
     "@pinia/nuxt",
-    "pinia-plugin-persistedstate/nuxt",
+    "framecore-cms",
   ],
 
   image: {

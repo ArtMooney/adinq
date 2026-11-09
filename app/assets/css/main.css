@@ -1,4 +1,10 @@
 @import "../../../node_modules/tailwindcss";
-@import './fonts.css';
+@import "./fonts.css";
 
-@config '../../../tailwind.config.js';
+@config "../../../tailwind.config.js";
+
+/* Share the site's Tailwind fonts with the CMS. Resolved at build time. */
+:root {
+  --font-body: theme(--font-body);
+  --font-heading: theme(--font-heading);
+}

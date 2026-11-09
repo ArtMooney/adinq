@@ -1,4 +1,4 @@
-# CLAUDE.md — ADinQ Project Reference
+# AGENTS.md — ADinQ Project Reference
 
 ## Project Overview
 
@@ -14,7 +14,8 @@
 |--------------|--------------------------------------------------|
 | Framework    | **Nuxt 4** (Vue 3, Nitro)                        |
 | Styling      | **Tailwind CSS v4** (via `@tailwindcss/vite`)    |
-| State        | **Pinia** with `pinia-plugin-persistedstate`     |
+| State        | **Pinia**                                       |
+| CMS          | **framecore-cms 0.3.2** (shared Nuxt module)     |
 | Database     | **Cloudflare D1** (SQLite) via **Drizzle ORM**   |
 | File storage | **Cloudflare R2**                                |
 | Deploy       | **Cloudflare Pages** (`cloudflare_pages` preset) |
@@ -23,10 +24,10 @@
 | Icons        | **unplugin-icons** with `@iconify/json`          |
 | Formatting   | **Prettier** with `prettier-plugin-tailwindcss`  |
 | Email        | **Mailgun** (server-side, raw `fetch`)           |
-| Charts       | **Chart.js** via `vue-chartjs`                   |
-| Drag & drop  | `vue-draggable-next`                             |
+| Charts       | **Chart.js** via `vue-chartjs` (inside CMS)      |
+| Drag & drop  | `vue-draggable-next` (inside CMS)                |
 | Video        | **Plyr**                                         |
-| Dates        | **date-fns**, **@vuepic/vue-datepicker**         |
+| Dates        | **date-fns**, **@vuepic/vue-datepicker** (CMS)   |
 
 ### Preferences
 
@@ -95,11 +96,6 @@ adinq/
 │   │   ├── css/fonts.css         # @font-face (Hanuman, Poppins)
 │   │   └── fonts/                # Local TTF files
 │   ├── components/               # Vue components
-│   │   ├── cms/                  # CMS admin components
-│   │   │   ├── stores/           # CMS-specific Pinia stores (cmsStore, loginStore)
-│   │   │   ├── Main.vue          # CMS main view
-│   │   │   ├── Login.vue         # CMS login
-│   │   │   └── ...               # Items, Inputs, Graph, etc.
 │   │   ├── Navbar.vue            # Main navigation
 │   │   ├── Footer.vue            # Footer
 │   │   └── ...                   # Other page components
@@ -113,7 +109,6 @@ adinq/
 │   │   └── getBreakpoint.js      # Options API mixin for responsive breakpoints
 │   ├── pages/                    # File-based routing
 │   │   ├── index.vue             # Home page
-│   │   ├── admin.vue             # CMS admin panel
 │   │   ├── [...slug].vue         # Catch-all route
 │   │   └── ...                   # Other pages (Swedish URLs)
 │   ├── stores/
@@ -129,22 +124,12 @@ adinq/
 │   │   ├── team.js
 │   │   ├── prices.js
 │   │   └── ...
-│   ├── routes/cms/               # CMS admin API routes (authenticated)
-│   │   ├── login.js              # CMS login
-│   │   ├── rows.js               # Fetch rows from a table
-│   │   ├── add-item.js           # Add row
-│   │   ├── save-item.js          # Save row
-│   │   ├── delete-item.js        # Delete row
-│   │   ├── r2/                   # R2 file handling (upload, delete)
-│   │   ├── utils/                # CMS-specific utils (password, auth)
-│   │   └── content/              # Email templates
+│   ├── cms.config.ts             # Site-specific CMS config + schema export
 │   ├── db/
 │   │   ├── schema.ts             # Drizzle schema (all tables)
-│   │   ├── client.ts             # useDrizzle() helper
-│   │   └── cmsConfig.ts          # CMS table and field configuration
+│   │   └── client.ts             # useDrizzle() helper
 │   └── utils/
 │       ├── check-login.js        # Basic auth check
-│       ├── check-authentication.js
 │       └── mailgun/send-email.js # Mailgun integration
 ├── migrations/                   # Drizzle SQL migrations
 ├── scripts/
@@ -153,7 +138,6 @@ adinq/
 ├── nuxt.config.ts                # Nuxt configuration
 ├── drizzle.config.ts             # Drizzle Kit configuration
 ├── tailwind.config.js            # Tailwind configuration (base styles, plugins)
-├── tailwind.cms.styles.js        # CMS-specific Tailwind styles (scoped under .cms-admin)
 ├── wrangler.toml                 # Cloudflare Workers/Pages configuration
 └── .prettierrc                   # Prettier config (tailwindcss-plugin)
 ```
@@ -174,8 +158,9 @@ Defined in `server/db/schema.ts` using Drizzle ORM. All tables have `id`, `sortO
 | `politisk_reklam`   | Political advertising data             |
 | `static_content`    | CMS-managed static content (JSON)      |
 
-CMS configuration lives in `server/db/cmsConfig.ts` — it defines field types, labels and static content per
-page/component.
+CMS configuration lives in `server/cms.config.ts` — it exports the site's schema and defines field types,
+labels and static content per page/component. The shared `framecore-cms` module supplies `/admin`,
+`/cms/*`, CMS stores and scoped styles. Keep those implementations in the CMS repository.
 
 ---
 
@@ -196,7 +181,7 @@ page/component.
 - Page names: **kebab-case** (e.g. `kontakta-oss.vue`, `media-produktion.vue`)
 
 ### Server code
-- Server files are mostly **`.js`** (not `.ts`), except for `schema.ts`, `client.ts`, `cmsConfig.ts`
+- Server files are mostly **`.js`** (not `.ts`), except for `schema.ts`, `client.ts`, `cms.config.ts`
 - Uses Nuxt auto-imports: `defineEventHandler`, `useRuntimeConfig`, `getHeaders`, `readBody`, `readFormData`,
   `createError`
 - Cloudflare D1 is accessed via `event.context.cloudflare.env.DB`
@@ -204,19 +189,21 @@ page/component.
 - Import paths: `~~/server/...` (tilde prefix)
 
 ### Authentication
-- **Two-step auth**: Basic Auth (header) + CMS user login (email/password in body)
+- **Two-step auth**: Basic Auth (header) + CMS user login followed by an encrypted HttpOnly session cookie
 - Public APIs (`server/api/`) only require Basic Auth
-- CMS routes (`server/routes/cms/`) require both Basic Auth and CMS login
+- The shared module's protected `/cms/*` routes require both Basic Auth and a CMS session;
+  `/cms/static` keeps the public site's Basic Auth contract
 
 ### Pinia stores
 - Defined with `defineStore()` (Options syntax, not Setup syntax)
 - Static content is loaded once via `useStaticContentStore` in `app.vue`
-- CMS-specific stores live in `app/components/cms/stores/`
+- CMS-specific stores are supplied by `framecore-cms`
 
 ### Tailwind
 - **Tailwind CSS v4** with the Vite plugin (preferred version: **4.2+**)
 - Global base styles in `tailwind.config.js` (buttons, inputs, headings, etc.)
-- CMS-scoped styles in `tailwind.cms.styles.js` (under `.cms-admin`)
+- CMS-scoped styles are supplied by `framecore-cms` (under `.cms-admin`)
+- `app/assets/css/main.css` exposes the site's heading/body font variables to the CMS
 - Fonts: **Hanuman** (headings), **Poppins** (body) — locally hosted
 - Color scheme: dark theme (`bg-neutral-900`, `text-white`)
 
@@ -236,6 +223,9 @@ Configured in `nuxt.config.ts` → `runtimeConfig`:
 ### Private (server-only)
 - `NUXT_MAILGUN_API_KEY` — Mailgun API key
 - `NUXT_EMAIL_FROM` — From address
+- `NUXT_CMS_MAILGUN_DOMAIN` — CMS password email domain (defaults to `mg.framecore.se`)
+- `NUXT_CMS_MAILGUN_BASE_URL` — Optional CMS Mailgun endpoint (defaults to `https://api.eu.mailgun.net`)
+- `NUXT_CMS_SESSION_PASSWORD` — Random secret of at least 32 characters; required locally and in Cloudflare production/preview
 - `NUXT_EMAIL_TO` — Recipient address
 - `NUXT_UNSUBSCRIBE_TO` — Unsubscribe address
 - `NUXT_USERNAME` — Basic Auth username
