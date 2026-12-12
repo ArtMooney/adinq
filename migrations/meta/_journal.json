@@ -43,6 +43,20 @@
       "when": 1772807229637,
       "tag": "0005_yellow_bromley",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797085270949,
+      "tag": "0006_price_picker",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797090202976,
+      "tag": "0007_price_picker_images",
+      "breakpoints": true
     }
   ]
 }

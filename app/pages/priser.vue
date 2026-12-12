@@ -63,6 +63,9 @@ const { data: prices, error } = await useFetch("/api/prices", {
       <h3 class="text-center">{{ staticContent.header.title }}</h3>
 
       <p v-html="formatText(staticContent.prices.text)"></p>
+      <NuxtLink to="/prisvaljare" class="button white">
+        Beräkna pris för din kampanj
+      </NuxtLink>
     </div>
 
     <div

@@ -121,3 +121,66 @@ export const static_content = sqliteTable("static_content", {
     .$onUpdate(() => sql`CURRENT_TIMESTAMP`)
     .notNull(),
 });
+
+// Private snapshots. Neither these nor the sign-in tokens are CMS tables.
+export const price_picker_catalog = sqliteTable("price_picker_catalog", {
+  id: integer("id").primaryKey(),
+  data: text("data", { mode: "json" }).notNull(),
+});
+
+export const price_picker_occupancy = sqliteTable("price_picker_occupancy", {
+  id: integer("id").primaryKey(),
+  data: text("data", { mode: "json" }).notNull(),
+});
+
+export const price_picker_sessions = sqliteTable("price_picker_sessions", {
+  email: text("email").primaryKey(),
+  codeHash: text("code_hash"),
+  requestedAt: integer("requested_at").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  tokenHash: text("token_hash").unique(),
+  expiresAt: integer("expires_at"),
+});
+
+const pickerFields = () => ({
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  title: text("title").notNull(),
+  sortOrder: integer("sort_order"),
+  createdAt: text("created_at")
+    .default(sql`CURRENT_TIMESTAMP`)
+    .notNull(),
+  updatedAt: text("updated_at")
+    .default(sql`CURRENT_TIMESTAMP`)
+    .$onUpdate(() => sql`CURRENT_TIMESTAMP`)
+    .notNull(),
+});
+
+export const price_picker_staff = sqliteTable("price_picker_staff", {
+  ...pickerFields(),
+  email: text("email").notNull().unique(),
+  role: text("role").notNull(),
+});
+
+export const price_picker_settings = sqliteTable("price_picker_settings", {
+  ...pickerFields(),
+  channels: text("channels").notNull(),
+  defaultFlow: text("default_flow").notNull(),
+  maxDiscount: integer("max_discount"),
+  maxCommissionDiscount: integer("max_commission_discount"),
+  commissionTier: text("commission_tier"),
+  butikstvImage: text("butikstv_image"),
+  storbildImage: text("storbild_image"),
+});
+
+export const price_picker_images = sqliteTable("price_picker_images", {
+  ...pickerFields(),
+  marketplaceId: text("marketplace_id").notNull().unique(),
+  photo: text("photo"),
+});
+
+export const price_picker_requests = sqliteTable("price_picker_requests", {
+  ref: text("ref").primaryKey(),
+  client: text("client").notNull(),
+  fingerprint: text("fingerprint").notNull(),
+  createdAt: integer("created_at").notNull(),
+});
