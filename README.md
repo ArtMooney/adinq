@@ -8,7 +8,7 @@ Development and deploy scripts in [package.json](./package.json).
 ## CMS
 
 The site imports [framecore-cms](https://github.com/ArtMooney/framecore-cms),
-pinned to `0.3.2` in `package.json` and `package-lock.json`. The module provides
+pinned to `0.3.3` in `package.json` and `package-lock.json`. The module provides
 `/admin`, `/cms/*` and CMS styles. Keep site-specific tables, fields and content
 templates in `server/cms.config.ts`; the schema and migrations stay in this repo.
 Existing content and administrator accounts need no database migration.
@@ -28,5 +28,5 @@ Cloudflare must provide the existing `DB` (D1) and `FILES` (R2) bindings.
 
 For local CMS development, run `npm install ../framecore-cms` with the repositories
 side by side, then restart the dev server. Before committing or deploying, restore
-the released dependency with `npm install "github:ArtMooney/framecore-cms#0.3.2"`
+the released dependency with `npm install "github:ArtMooney/framecore-cms#0.3.3"`
 and commit both package files.

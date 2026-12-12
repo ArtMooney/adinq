@@ -15,7 +15,7 @@
 | Framework    | **Nuxt 4** (Vue 3, Nitro)                        |
 | Styling      | **Tailwind CSS v4** (via `@tailwindcss/vite`)    |
 | State        | **Pinia**                                       |
-| CMS          | **framecore-cms 0.3.2** (shared Nuxt module)     |
+| CMS          | **framecore-cms 0.3.3** (shared Nuxt module)     |
 | Database     | **Cloudflare D1** (SQLite) via **Drizzle ORM**   |
 | File storage | **Cloudflare R2**                                |
 | Deploy       | **Cloudflare Pages** (`cloudflare_pages` preset) |
