@@ -1,9 +1,5 @@
-import { asc, eq } from "drizzle-orm";
-import {
-  price_picker_catalog as catalog,
-  price_picker_images as images,
-  price_picker_settings as settings,
-} from "~~/server/db/schema";
+import { price_picker_images as images } from "~~/server/db/schema";
+import { readPickerData } from "./data";
 import { canAccess, maxFilmSeconds } from "./pricing";
 
 function cmsImage(filename) {
@@ -14,24 +10,20 @@ function cmsImage(filename) {
     return `/cms-files/${encodeURIComponent(filename)}`;
 }
 
-export async function loadPicker(db, role) {
-  const [snapshot, config] = await Promise.all([
-    db.select().from(catalog).where(eq(catalog.id, 1)).get(),
-    db
-      .select()
-      .from(settings)
-      .orderBy(asc(settings.sortOrder), asc(settings.id))
-      .get(),
-  ]);
-  if (!snapshot) throw createError({ statusCode: 503 });
-  const { pricing, materials, butiksTv, storbild } = snapshot.data;
+export async function loadPicker(db, role, selection) {
+  const {
+    config,
+    pricing,
+    materials,
+    stores: available,
+  } = await readPickerData(db, selection);
   const visible = (store) => canAccess(store, role);
   const stores = {
     butikstv: ["Båda", "Butiks-TV"].includes(config?.channels)
-      ? butiksTv.filter(visible)
+      ? available.butikstv.filter(visible)
       : [],
     storbild: ["Båda", "Storbild"].includes(config?.channels)
-      ? storbild.filter(visible)
+      ? available.storbild.filter(visible)
       : [],
   };
   const rules = pricing.rules;

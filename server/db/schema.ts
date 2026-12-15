@@ -1,4 +1,10 @@
-import { sqliteTable, integer, text, real } from "drizzle-orm/sqlite-core";
+import {
+  sqliteTable,
+  integer,
+  text,
+  real,
+  primaryKey,
+} from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 export const users = sqliteTable("users", {
@@ -122,7 +128,7 @@ export const static_content = sqliteTable("static_content", {
     .notNull(),
 });
 
-// Private snapshots. Neither these nor the sign-in tokens are CMS tables.
+// Legacy snapshots retained for older deployments during the cutover.
 export const price_picker_catalog = sqliteTable("price_picker_catalog", {
   id: integer("id").primaryKey(),
   data: text("data", { mode: "json" }).notNull(),
@@ -132,6 +138,62 @@ export const price_picker_occupancy = sqliteTable("price_picker_occupancy", {
   id: integer("id").primaryKey(),
   data: text("data", { mode: "json" }).notNull(),
 });
+
+// Private workbook data. Keep separate from the editable CMS configuration.
+const pickerVisibility = () => ({
+  salesOnly: integer("sales_only", { mode: "boolean" }).notNull(),
+  adminOnly: integer("admin_only", { mode: "boolean" }).notNull(),
+});
+
+export const price_picker_locations = sqliteTable(
+  "price_picker_locations",
+  {
+    flow: text("flow").notNull(),
+    id: text("id").notNull(),
+    sortOrder: integer("sort_order").notNull(),
+    name: text("name").notNull(),
+    chain: text("chain").notNull(),
+    ...pickerVisibility(),
+    details: text("details", { mode: "json" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.flow, t.id] })],
+);
+
+export const price_picker_materials = sqliteTable("price_picker_materials", {
+  id: text("id").primaryKey(),
+  flow: text("flow").notNull(),
+  sortOrder: integer("sort_order").notNull(),
+  name: text("name").notNull(),
+  price: real("price").notNull(),
+  days: integer("days").notNull(),
+  ...pickerVisibility(),
+  details: text("details", { mode: "json" }).notNull(),
+});
+
+export const price_picker_prices = sqliteTable(
+  "price_picker_prices",
+  {
+    category: text("category").notNull(),
+    rateCard: text("rate_card").notNull(),
+    tier: text("tier").notNull(),
+    rates: text("rates", { mode: "json" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.category, t.rateCard, t.tier] })],
+);
+
+export const price_picker_rules = sqliteTable("price_picker_rules", {
+  key: text("key").primaryKey(),
+  value: text("value", { mode: "json" }).notNull(),
+});
+
+export const price_picker_player_occupancy = sqliteTable(
+  "price_picker_player_occupancy",
+  {
+    playerId: text("player_id").primaryKey(),
+    updatedAt: text("updated_at").notNull(),
+    days: text("days", { mode: "json" }).notNull(),
+  },
+);
 
 export const price_picker_sessions = sqliteTable("price_picker_sessions", {
   email: text("email").primaryKey(),

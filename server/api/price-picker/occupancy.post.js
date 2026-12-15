@@ -1,5 +1,5 @@
-import { eq } from "drizzle-orm";
-import { price_picker_occupancy as occupancy } from "~~/server/db/schema";
+import { price_picker_player_occupancy as occupancy } from "~~/server/db/schema";
+import { selectedIds } from "~~/server/utils/price-picker/data";
 import { pickerQuote } from "~~/server/utils/price-picker/quote";
 
 // Only return peak utilization for the selected campaign. A snapshot can cover
@@ -7,24 +7,35 @@ import { pickerQuote } from "~~/server/utils/price-picker/quote";
 export default defineEventHandler(async (event) => {
   const { db, identity, stores, quote, selection } = await pickerQuote(event);
   if (identity.role === "customer") throw createError({ statusCode: 403 });
-  const snapshot = await db
-    .select()
-    .from(occupancy)
-    .where(eq(occupancy.id, 1))
-    .get();
+  const byStore = new Map(
+    stores
+      .filter((store) => store.loopSeconds)
+      .map((store) => [
+        store,
+        store.playerId.match(/(?:ADQPLY|AQVPLY)\d+/g) || [],
+      ]),
+  );
+  const ids = [...new Set([...byStore.values()].flat())];
+  const [[snapshot], matches] = await db.batch([
+    // Keep the sync timestamp even if no selected player has coverage.
+    db.select({ updatedAt: occupancy.updatedAt }).from(occupancy).limit(1),
+    db
+      .select({ id: occupancy.playerId, days: occupancy.days })
+      .from(occupancy)
+      .where(selectedIds(occupancy.playerId, ids)),
+  ]);
   if (!snapshot) throw createError({ statusCode: 503 });
-  const { updatedAt, players } = snapshot.data;
+  const { updatedAt } = snapshot;
+  const players = new Map(matches.map(({ id, days }) => [id, days]));
   const rows = {};
-  for (const store of stores) {
-    if (!store.loopSeconds) continue;
+  for (const [store, codes] of byStore) {
     const period =
       quote.periods[
         store.mediaType === "golftv" ? quote.periods.length - 1 : 0
       ];
-    const codes = store.playerId.match(/(?:ADQPLY|AQVPLY)\d+/g) || [];
     const peaks = new Map();
     for (const code of codes) {
-      for (const [date, value] of Object.entries(players[code] || {})) {
+      for (const [date, value] of Object.entries(players.get(code) || {})) {
         if (date >= period.start && date <= period.end)
           peaks.set(date, Math.max(value, peaks.get(date) || 0));
       }

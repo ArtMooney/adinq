@@ -62,6 +62,7 @@ const login = (code) => ({ action: "login", email, code });
 function setup(t) {
   const db = drizzle(":memory:");
   const sql = db.$client;
+  db.batch = (queries) => sql.transaction(() => queries.map((q) => q.all()))();
   for (const migration of ["0006_price_picker", "0007_price_picker_images"]) {
     sql.exec(
       readFileSync(
@@ -72,16 +73,28 @@ function setup(t) {
   }
   sql.exec(`INSERT INTO price_picker_staff (title, email, role) VALUES
     ('Sälj', 'Test@example.invalid', 'Säljare'), ('Av', 'off@example.invalid', 'Inaktiv')`);
+  const place = (id, fields = {}) => ({
+    id,
+    name: id,
+    chain: "Willys",
+    mediaType: "butikstv",
+    salesOnly: false,
+    adminOnly: false,
+    ...fields,
+  });
   sql.prepare("INSERT INTO price_picker_catalog VALUES (1, ?)").run(
     JSON.stringify({
       butiksTv: [
-        { id: "a", playerId: "private" },
-        { id: "b", salesOnly: true },
-        { id: "c", adminOnly: true },
+        place("a", { playerId: "private" }),
+        place("b", { salesOnly: true, priceRule: "Test" }),
+        place("c", { adminOnly: true }),
       ],
       storbild: [
         {
-          id: "led",
+          ...place("led", { chain: "" }),
+          loopSeconds: 100,
+          spotLength: 10,
+          playerId: "ADQPLY001,AQVPLY002",
           mediaType: "storbild_led",
           priceModel: "LED Vecka (Borås)",
         },
@@ -89,12 +102,47 @@ function setup(t) {
       pricing: {
         campaigns: [],
         rules: {},
+        standardPrices: { m1: { len10: 100 } },
+        specialPrices: { Test: { m1: { len10: 80, len20: null } } },
+        priceRuleMarkups: {},
+        butiksTvAdjustments: {},
+        multiStoreDiscounts: { nonProv: [0, 0, 0] },
+        willysRiks: { d1: { len10: 12 } },
+        roundingStep: 1,
         storbild: { borasLedWeekly: { 1: 23 } },
       },
       materials: [
-        { id: "ready", name: "Exempel", flow: "storbild", price: 2, days: 2 },
+        {
+          id: "ready",
+          name: "Exempel",
+          flow: "storbild",
+          price: 2,
+          days: 2,
+          salesOnly: false,
+          adminOnly: false,
+        },
       ],
     }),
+  );
+  sql.prepare("INSERT INTO price_picker_occupancy VALUES (1, ?)").run(
+    JSON.stringify({
+      updatedAt: "2090-01-01",
+      players: {
+        ADQPLY001: { "2090-01-01": 10, "2090-02-01": 95 },
+        AQVPLY002: { "2090-01-01": 20, "2090-01-02": 15 },
+        ADQPLY003: { "2090-01-01": 90 },
+      },
+    }),
+  );
+  sql.exec(
+    readFileSync(
+      new URL("../migrations/0008_price_picker_tables.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  // The new deployment must not rely on the legacy snapshots.
+  sql.exec(
+    "DROP TABLE price_picker_catalog; DROP TABLE price_picker_occupancy",
   );
   const messages = [];
   globalThis.$fetch = async (_, { body }) => messages.push(body);
@@ -149,7 +197,7 @@ test("CMS styr start- och platsbilder oberoende av prisimport och synlighet", as
   assert.doesNotMatch(JSON.stringify(view), /privat\.jpg|marketplaceId/);
 
   sql.exec(`UPDATE price_picker_images SET photo='ny.jpeg' WHERE marketplace_id='led';
-    UPDATE price_picker_catalog SET data=json_set(data, '$.storbild[0].photo', '1_gammal.jpg')`);
+    UPDATE price_picker_locations SET details=json_set(details, '$.photo', '1_gammal.jpg') WHERE id='led'`);
   assert.equal((await call()).data.storbild[0].photo, "/cms-files/ny.jpeg");
   sql.exec(`UPDATE price_picker_images SET photo='' WHERE marketplace_id='led';
     UPDATE price_picker_settings SET butikstv_image=NULL, storbild_image='../bild.jpg'`);
@@ -274,4 +322,66 @@ test("CMS tillåter en roll per adress och återkallar åtkomst vid rollbyte och
     sql.prepare("SELECT count(*) AS n FROM price_picker_sessions").get().n,
     0,
   );
+});
+
+test("Migrerade prisnivåer bevarar standardpris, specialpris och saknade längder", async (t) => {
+  const { call, sql, code } = setup(t);
+  const body = {
+    flow: "butikstv",
+    ids: ["a"],
+    selection: { start: "2090-01-01", seconds: 10, months: 1 },
+  };
+  const special = { ...body, ids: ["b"] };
+  assert.equal((await call(body, {}, quote)).data.total, 100);
+  await assert.rejects(call(special, {}, quote), { statusCode: 400 });
+  const { cookie } = await call(login(await code()));
+  assert.equal((await call(special, { cookie }, quote)).data.total, 80);
+  const { rates } = sql
+    .prepare(
+      "SELECT rates FROM price_picker_prices WHERE category='specialPrices' AND rate_card='Test' AND tier='m1'",
+    )
+    .get();
+  assert.deepEqual(JSON.parse(rates), { len10: 80, len20: null });
+});
+
+test("Rikspaketet kräver hela den synliga kedjan även med filtrerade databasfrågor", async (t) => {
+  const { call, code } = setup(t);
+  const body = {
+    flow: "butikstv",
+    ids: ["a"],
+    selection: { start: "2090-01-01", seconds: 10, willysDays: 1 },
+  };
+  assert.equal((await call(body, {}, quote)).data.total, 12);
+  const { cookie } = await call(login(await code()));
+  await assert.rejects(call(body, { cookie }, quote), { statusCode: 400 });
+  const result = await call({ ...body, ids: ["b", "a"] }, { cookie }, quote);
+  assert.equal(result.data.total, 12);
+  await assert.rejects(call({ ...body, ids: ["a", "c"] }, { cookie }, quote), {
+    statusCode: 400,
+  });
+});
+
+test("Pris och beläggning läser bara valda platser och spelare", async (t) => {
+  const { call, code, sql } = setup(t);
+  const { cookie } = await call(login(await code()));
+  // Unrelated rows must never reach Drizzle's JSON decoder.
+  sql.exec(`UPDATE price_picker_locations SET details='invalid' WHERE id='a';
+    UPDATE price_picker_player_occupancy SET days='invalid' WHERE player_id='ADQPLY003'`);
+  const body = {
+    flow: "storbild",
+    ids: ["led"],
+    selection: { start: "2090-01-01", weeks: 1 },
+  };
+  const expected = {
+    updatedAt: "2090-01-01",
+    rows: { led: { peak: 30, days: 2 } },
+  };
+  assert.deepEqual((await call(body, { cookie }, occupancy)).data, expected);
+  sql.exec(
+    "DELETE FROM price_picker_player_occupancy WHERE player_id != 'ADQPLY003'",
+  );
+  assert.deepEqual((await call(body, { cookie }, occupancy)).data, {
+    updatedAt: expected.updatedAt,
+    rows: {},
+  });
 });

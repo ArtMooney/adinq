@@ -42,15 +42,18 @@ HTML or scripts to update the site.
 
 ### Database setup
 
-Apply each migration **once**, in order, to an existing ADinQ database. If you
-have already applied `0006`, run only `0007`. Use Wrangler directly because the
-repository does not contain the earlier Drizzle SQL files.
+Apply only missing migrations **once**, in order, to an existing ADinQ database.
+Use Wrangler directly because the repository lacks the earlier Drizzle SQL
+files. Check the actual tables first. Manual SQL migrations do not update
+`__drizzle_migrations`. If `price_picker_prices` exists, verify the other four
+tables below before proceeding and skip `0008` if it is already complete.
 
 These commands target the local database.
 
 ```sh
 npx wrangler d1 execute adinq --local --file=migrations/0006_price_picker.sql
 npx wrangler d1 execute adinq --local --file=migrations/0007_price_picker_images.sql
+npx wrangler d1 execute adinq --local --file=migrations/0008_price_picker_tables.sql
 ```
 
 For production, replace `--local` with `--remote` only for migrations that have
@@ -59,16 +62,22 @@ Check the target database before deploying.
 
 ### Pricing and occupancy data
 
-The migrations create the tables and populate the initial settings and image
-mappings. Each new database also needs two JSON snapshots. Both use the `data`
-column of the row with `id = 1`.
+Migration `0008` copies the existing snapshots from `price_picker_catalog`
+and `price_picker_occupancy` (row `id = 1`) into five private tables. The old
+snapshots remain available to earlier deployments. The new server reads only
+the new tables for pricing and occupancy. Changes to the snapshots will no
+longer affect it. On a fresh database without snapshots, populate the five
+tables from a trusted private source before enabling the picker.
 
 | Table | Contents |
 | --- | --- |
-| `price_picker_catalog` | Locations, production options and pricing rules. Standard and special rates are under `pricing.standardPrices` and `pricing.specialPrices`. |
-| `price_picker_occupancy` | Grassfish occupancy by player and date, plus the time of the last update. |
+| `price_picker_locations` | One row per flow and marketplace ID. Preserve workbook order for multi-screen packages. |
+| `price_picker_prices` | One row per category, rate card and tier. Filter by `standardPrices`, `specialPrices`, `storbild` or `willysRiks`. The `rates` column holds a single amount, duration map or package array. |
+| `price_picker_materials` | Production options, prices, lead times and access flags. |
+| `price_picker_rules` | Shared pricing rules, adjustments and campaigns by key. |
+| `price_picker_player_occupancy` | Daily occupancy by player. All rows in an import share the same update timestamp. |
 
-Verify that both snapshots are present before publishing. Scheduled updates
+Verify the imported data before publishing. Scheduled updates
 are planned as part of the move to Cloudflare Workers. The nationwide Willys
 packages are only available in the prototype and will need a separate data
 source when the Excel sync goes live.

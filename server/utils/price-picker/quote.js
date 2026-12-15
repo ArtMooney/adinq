@@ -14,6 +14,7 @@ export async function pickerQuote(event) {
     !["butikstv", "storbild"].includes(flow) ||
     !Array.isArray(ids) ||
     !ids.length ||
+    !ids.every((id) => typeof id === "string") ||
     !selection
   ) {
     throw createError({ statusCode: 400 });
@@ -22,7 +23,11 @@ export async function pickerQuote(event) {
     stores: all,
     pricing,
     materials,
-  } = await loadPicker(db, identity.role);
+  } = await loadPicker(db, identity.role, {
+    flow,
+    ids,
+    willys: flow === "butikstv" && !!selection.willysDays,
+  });
   const selected = new Set(ids);
   const stores = all[flow].filter((store) => selected.has(store.id));
   if (ids.length !== stores.length)
