@@ -1,5 +1,13 @@
 <script setup>
 import IconMap from "~icons/heroicons/map";
+
+const { imageBaseUrl } = useRuntimeConfig().public;
+const chainLogos = new Map([
+  ["Willys", `${imageBaseUrl}/pins/willys.png`],
+  ["ICA", `${imageBaseUrl}/pins/ica.png`],
+  ["Coop", `${imageBaseUrl}/pins/coop.png`],
+  ["Hemköp", `${imageBaseUrl}/pins/hemkop.png`],
+]);
 </script>
 
 <template>
@@ -112,7 +120,19 @@ import IconMap from "~icons/heroicons/map";
               @change="toggle([store])"
             />
             <span class="min-w-0 flex-1">
-              <strong class="block font-medium">{{ store.name }}</strong>
+              <strong class="flex items-center gap-2 font-medium">
+                {{ store.name }}
+                <!-- Show only the circular logo at the top of the map pin. -->
+                <img
+                  v-if="flow === 'butikstv' && chainLogos.has(store.chain)"
+                  :src="chainLogos.get(store.chain)"
+                  alt=""
+                  width="20"
+                  height="20"
+                  class="size-5 shrink-0 rounded-full object-cover object-top"
+                  @error="$event.target.hidden = true"
+                />
+              </strong>
               <span class="text-xs text-neutral-300">
                 {{ store.address || store.city }}
               </span>
