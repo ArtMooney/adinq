@@ -137,10 +137,18 @@ const chainLogos = new Map([
                 {{ store.address || store.city }}
               </span>
             </span>
-            <span class="text-xs text-neutral-300">
-              {{ store.screens }}
-              {{ store.screens === 1 ? "skärm" : "skärmar" }}
-              <span v-if="store.maxSeconds"> · {{ store.maxSeconds }} s</span>
+            <span
+              class="flex flex-wrap items-center gap-2 text-xs text-neutral-300 sm:justify-end"
+            >
+              <span>
+                {{ store.screens }}
+                {{ store.screens === 1 ? "skärm" : "skärmar" }}
+                <span v-if="store.maxSeconds"> · {{ store.maxSeconds }} s</span>
+              </span>
+              <PricePickerOccupancyBadge
+                v-if="occupancy"
+                :row="occupancy.rows[store.id]"
+              />
             </span>
           </label>
           <button
@@ -171,6 +179,10 @@ const chainLogos = new Map([
       }}
     </p>
 
+    <p v-if="occupancy" class="text-xs text-neutral-300 print:hidden">
+      Dagens beläggning · Uppdaterad {{ occupancy.updatedAt.slice(0, 10) }}.
+      Rött betyder att kampanjen skulle överskrida 100 % under vald period.
+    </p>
     <dialog
       ref="photo"
       class="m-auto w-2xl max-w-[94vw] rounded bg-neutral-900 p-4 text-white backdrop:bg-black/80"
@@ -208,6 +220,7 @@ const chainLogos = new Map([
 <script>
 export default {
   props: {
+    occupancy: Object,
     stores: { type: Array, required: true },
     flow: { type: String, required: true },
     modelValue: { type: Array, required: true },

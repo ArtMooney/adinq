@@ -88,23 +88,9 @@
         /></label>
       </template>
     </div>
-    <div class="my-4 flex flex-wrap gap-3">
-      <button
-        class="secondary px-4"
-        :disabled="!quote || loading"
-        @click="occupancy"
-      >
-        {{ loading ? "Hämtar …" : "Kontrollera beläggning" }}
-      </button>
-      <button class="transparent px-3" @click="$emit('reset')">
-        Återställ prisval
-      </button>
-    </div>
-    <p v-if="stats" class="mb-3 text-xs">
-      Högsta beläggning inklusive kampanjen för dagar med data. Uppdaterad
-      {{ stats.updatedAt.slice(0, 10) }}.
-    </p>
-    <p v-if="failed" role="alert">Beläggningen kunde inte hämtas.</p>
+    <button class="transparent my-4 px-3" @click="$emit('reset')">
+      Återställ prisval
+    </button>
     <div class="max-h-80 divide-y divide-white/15 overflow-auto">
       <div
         v-for="store in stores"
@@ -130,24 +116,6 @@
               · Ändrad prisbas vid provision</span
             >
           </p>
-          <p
-            v-if="stats"
-            class="text-xs"
-            :class="
-              stats.rows[store.id]?.peak > 100
-                ? 'text-red-300'
-                : 'text-neutral-300'
-            "
-          >
-            {{
-              stats.rows[store.id]
-                ? stats.rows[store.id].peak +
-                  " % under " +
-                  stats.rows[store.id].days +
-                  " kontrollerade dagar"
-                : "Ingen beläggningsdata"
-            }}
-          </p>
         </div>
         <label v-if="admin && !willys" class="mb-0 text-xs">
           Kr/{{ store.mediaType.startsWith("storbild_") ? "vecka" : "månad" }}
@@ -170,8 +138,7 @@ export default {
     options: Object,
     stores: Array,
     quote: Object,
-    request: Function,
-    payload: Object,
+    flow: String,
     hasMonths: Boolean,
     hasLed: Boolean,
     willys: Boolean,
@@ -180,9 +147,6 @@ export default {
   emits: ["reset"],
   data() {
     return {
-      loading: false,
-      stats: null,
-      failed: false,
       discountField: this.options.discountKr ? "discountKr" : "discountPct",
     };
   },
@@ -192,7 +156,7 @@ export default {
     },
     campaigns() {
       return this.catalog.campaigns.filter(
-        (c) => c.flow === "all" || c.flow === this.payload.flow,
+        (c) => c.flow === "all" || c.flow === this.flow,
       );
     },
     rows() {
@@ -201,29 +165,10 @@ export default {
       );
     },
   },
-  watch: {
-    payload() {
-      this.stats = null;
-      this.failed = false;
-    },
-  },
   methods: {
     clearDiscount() {
       delete this.options.discountPct;
       delete this.options.discountKr;
-    },
-    async occupancy() {
-      const payload = this.payload;
-      this.loading = true;
-      this.failed = false;
-      try {
-        const stats = await this.request("occupancy", payload);
-        if (this.payload === payload) this.stats = stats;
-      } catch {
-        this.failed = true;
-      } finally {
-        this.loading = false;
-      }
     },
   },
 };

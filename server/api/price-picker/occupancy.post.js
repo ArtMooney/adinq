@@ -1,53 +1,75 @@
-import { price_picker_player_occupancy as occupancy } from "~~/server/db/schema";
+import { and, asc, eq, sql } from "drizzle-orm";
+import {
+  price_picker_locations as locations,
+  price_picker_player_occupancy as occupancy,
+  price_picker_settings as settings,
+} from "~~/server/db/schema";
+import {
+  pickerIdentity,
+  pickerRequest,
+} from "~~/server/utils/price-picker/access";
 import { selectedIds } from "~~/server/utils/price-picker/data";
-import { pickerQuote } from "~~/server/utils/price-picker/quote";
+import { canAccess } from "~~/server/utils/price-picker/pricing";
+import {
+  occupancyPeriod,
+  readOccupancy,
+} from "~~/server/utils/price-picker/occupancy";
 
-// Only return peak utilization for the selected campaign. A snapshot can cover
-// just part of the period, so include how many days could actually be checked.
 export default defineEventHandler(async (event) => {
-  const { db, identity, stores, quote, selection } = await pickerQuote(event);
-  if (identity.role === "customer") throw createError({ statusCode: 403 });
-  const byStore = new Map(
-    stores
-      .filter((store) => store.loopSeconds)
-      .map((store) => [
-        store,
-        store.playerId.match(/(?:ADQPLY|AQVPLY)\d+/g) || [],
-      ]),
-  );
-  const ids = [...new Set([...byStore.values()].flat())];
-  const [[snapshot], matches] = await db.batch([
-    // Keep the sync timestamp even if no selected player has coverage.
+  const db = await pickerRequest(event);
+  const { role } = await pickerIdentity(event, db);
+  if (!["sales", "admin"].includes(role))
+    throw createError({ statusCode: 403 });
+
+  const { flow, selection, ids } = (await readBody(event)) || {};
+  if (
+    !["butikstv", "storbild"].includes(flow) ||
+    !selection ||
+    (ids !== undefined &&
+      (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")))
+  )
+    throw createError({ statusCode: 400 });
+  let period;
+  try {
+    period = occupancyPeriod(flow, selection);
+  } catch (error) {
+    if (error instanceof RangeError) throw createError({ statusCode: 400 });
+    throw error;
+  }
+
+  const [[config], [snapshot], candidates] = await db.batch([
+    db
+      .select({ channels: settings.channels })
+      .from(settings)
+      .orderBy(asc(settings.sortOrder), asc(settings.id))
+      .limit(1),
     db.select({ updatedAt: occupancy.updatedAt }).from(occupancy).limit(1),
     db
-      .select({ id: occupancy.playerId, days: occupancy.days })
-      .from(occupancy)
-      .where(selectedIds(occupancy.playerId, ids)),
+      .select({
+        id: locations.id,
+        name: locations.name,
+        salesOnly: locations.salesOnly,
+        adminOnly: locations.adminOnly,
+        mediaType: sql`json_extract(${locations.details}, '$.mediaType')`,
+        playerId: sql`json_extract(${locations.details}, '$.playerId')`,
+        systemType: sql`json_extract(${locations.details}, '$.systemType')`,
+        loopSeconds: sql`json_extract(${locations.details}, '$.loopSeconds')`,
+        spotLength: sql`json_extract(${locations.details}, '$.spotLength')`,
+        maxLength: sql`json_extract(${locations.details}, '$.maxLength')`,
+        publicMaxLength: sql`json_extract(${locations.details}, '$.publicMaxLength')`,
+      })
+      .from(locations)
+      .where(
+        and(eq(locations.flow, flow), ids && selectedIds(locations.id, ids)),
+      ),
   ]);
+  const channel = flow === "butikstv" ? "Butiks-TV" : "Storbild";
+  if (!["Båda", channel].includes(config?.channels))
+    throw createError({ statusCode: 403 });
+  const stores = candidates.filter((store) => canAccess(store, role));
+  if (ids && ids.length !== stores.length)
+    throw createError({ statusCode: 400 });
   if (!snapshot) throw createError({ statusCode: 503 });
-  const { updatedAt } = snapshot;
-  const players = new Map(matches.map(({ id, days }) => [id, days]));
-  const rows = {};
-  for (const [store, codes] of byStore) {
-    const period =
-      quote.periods[
-        store.mediaType === "golftv" ? quote.periods.length - 1 : 0
-      ];
-    const peaks = new Map();
-    for (const code of codes) {
-      for (const [date, value] of Object.entries(players.get(code) || {})) {
-        if (date >= period.start && date <= period.end)
-          peaks.set(date, Math.max(value, peaks.get(date) || 0));
-      }
-    }
-    if (!peaks.size) continue;
-    const seconds =
-      store.mediaType === "butikstv"
-        ? selection.seconds
-        : store.spotLength * (selection.halfSov ? 0.5 : 1);
-    const peak =
-      Math.max(...peaks.values()) + (100 * seconds) / store.loopSeconds;
-    rows[store.id] = { peak: Math.round(peak * 10) / 10, days: peaks.size };
-  }
-  return { updatedAt, rows };
+  const rows = await readOccupancy(db, stores, period, selection, role);
+  return { updatedAt: snapshot.updatedAt, period, rows };
 });

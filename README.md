@@ -79,6 +79,18 @@ tables from a trusted private source before enabling the picker.
 | `price_picker_rules` | Shared pricing rules, adjustments and campaigns by key. |
 | `price_picker_player_occupancy` | Daily occupancy by player. All rows in an import share the same update timestamp. |
 
+Only signed-in sales staff and administrators can request occupancy. The
+server filters locations by role and channel, then aggregates daily readings
+in D1. For multiple players at one location, the highest reading each day
+counts. The list shows today's reading in Stockholm time. The period view
+shows how many days have data and includes the proposed campaign in the
+average and peak. Missing days never count as zero.
+
+The picker suggests up to six nearby TV locations with an average below 30%
+and a peak below 80% including the proposed ad. Peaks above 100% trigger a
+warning without blocking the booking. Occupancy stays out of printouts and
+booking emails.
+
 Verify the imported data before publishing. Scheduled updates
 are planned as part of the move to Cloudflare Workers. The nationwide Willys
 packages are only available in the prototype and will need a separate data

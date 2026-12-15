@@ -153,8 +153,17 @@ definePageMeta({ keepalive: false });
                 :key="flow"
                 :stores="catalog[flow]"
                 :flow="flow"
+                :occupancy="staff ? occupancy : null"
                 :model-value="ids"
                 @update:model-value="selectStores($event, false)"
+              />
+              <PricePickerOccupancyTips
+                v-if="staff && occupancy && tv && stores.length"
+                :willys="willys"
+                :stores="catalog.butikstv"
+                :selected="stores"
+                :rows="occupancy.rows"
+                @add="selectStores([...ids, $event], false)"
               />
             </template>
             <PricePickerPeriod
@@ -228,14 +237,39 @@ definePageMeta({ keepalive: false });
               :error="sendError"
               @submit="send"
             />
+            <template v-if="staff">
+              <p
+                v-if="occupancyError"
+                role="alert"
+                class="text-sm text-amber-200"
+              >
+                {{ occupancyError }}
+                <button class="px-2 py-0 underline" @click="refreshOccupancy">
+                  Försök igen
+                </button>
+              </p>
+              <p
+                v-else-if="!occupancy && occupancyQuery"
+                role="status"
+                class="text-sm text-neutral-300"
+              >
+                Hämtar beläggning …
+              </p>
+              <PricePickerOccupancyPanel
+                v-if="occupancy && stores.length"
+                :stores="stores"
+                :occupancy="occupancy"
+                :expanded="step === 1"
+                @refresh="refreshOccupancy"
+              />
+            </template>
             <PricePickerStaff
               v-if="staff && stores.length && step < 3"
               :catalog="catalog"
               :options="options"
               :stores="stores"
-              :request="request"
+              :flow="flow"
               :quote="quote"
-              :payload="payload"
               :has-months="hasMonths"
               :has-led="hasWeeks"
               :willys="willys"
@@ -334,6 +368,9 @@ export default {
       priceError: "",
       timer: null,
       sessionTimer: null,
+      occupancy: null,
+      occupancyTimer: null,
+      occupancyError: "",
       sending: false,
       sendError: "",
       receipt: null,
@@ -373,7 +410,25 @@ export default {
       return this.flow === "butikstv";
     },
     staff() {
-      return !!this.catalog && this.catalog.identity.role !== "customer";
+      return ["sales", "admin"].includes(this.catalog?.identity.role);
+    },
+    occupancyQuery() {
+      if (!this.staff || !this.flow || this.receipt) return null;
+      const { start, seconds, days, weeks, months, end } = this.period;
+      if (!start) return null;
+      const selection = { start };
+      if (this.tv) {
+        selection.seconds = seconds;
+        if (this.willys) selection.willysDays = days;
+        else if (months) selection.months = months;
+        else if (end) selection.end = end;
+        else return null;
+      } else {
+        selection.weeks = weeks;
+        selection.halfSov = !!this.options.halfSov;
+      }
+      // Location picks, filters, discounts and materials reuse the same stats.
+      return JSON.stringify({ flow: this.flow, selection });
     },
     stores() {
       return (this.catalog?.[this.flow] || []).filter((s) =>
@@ -438,6 +493,7 @@ export default {
   },
   watch: {
     payload: "refreshQuote",
+    occupancyQuery: "refreshOccupancy",
     "period.seconds"() {
       this.counts = {};
     },
@@ -453,10 +509,37 @@ export default {
   beforeUnmount() {
     clearTimeout(this.timer);
     clearTimeout(this.sessionTimer);
+    clearTimeout(this.occupancyTimer);
     this.channel?.close();
     window.removeEventListener("pageshow", this.onPageShow);
   },
   methods: {
+    refreshOccupancy() {
+      clearTimeout(this.occupancyTimer);
+      this.occupancy = null;
+      this.occupancyError = "";
+      const query = this.occupancyQuery;
+      if (!query) return;
+      const catalog = this.catalog;
+      const current = () =>
+        this.catalog === catalog &&
+        this.occupancyQuery === query &&
+        this.occupancyTimer === timer;
+      const timer = setTimeout(async () => {
+        try {
+          const stats = await this.request("occupancy", JSON.parse(query));
+          if (current()) this.occupancy = stats;
+        } catch (error) {
+          if (!current()) return;
+          if ([401, 403].includes(error.status)) return this.loadCatalog();
+          this.occupancyError =
+            error.status === 400
+              ? "Kontrollera kampanjens period och format för att se beläggningen."
+              : "Beläggningen kunde inte hämtas.";
+        }
+      }, 200);
+      this.occupancyTimer = timer;
+    },
     money: (value) => currency.format(value),
     request(path, body) {
       const { userName, userPass } = this.apiConfig;

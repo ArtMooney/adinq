@@ -85,9 +85,13 @@ function setup(t) {
   sql.prepare("INSERT INTO price_picker_catalog VALUES (1, ?)").run(
     JSON.stringify({
       butiksTv: [
-        place("a", { playerId: "private" }),
-        place("b", { salesOnly: true, priceRule: "Test" }),
-        place("c", { adminOnly: true }),
+        place("a", { playerId: "ADQPLY001", loopSeconds: 100 }),
+        place("b", {
+          salesOnly: true,
+          priceRule: "Test",
+          playerId: "AQVPLY002",
+        }),
+        place("c", { adminOnly: true, playerId: "ADQPLY003" }),
       ],
       storbild: [
         {
@@ -375,14 +379,108 @@ test("Pris och beläggning läser bara valda platser och spelare", async (t) => 
   };
   const expected = {
     updatedAt: "2090-01-01",
-    rows: { led: { peak: 30, days: 2 } },
+    period: { start: "2090-01-01", end: "2090-01-07", days: 7 },
+    rows: {
+      led: {
+        peak: 30,
+        peakBase: 20,
+        days: 2,
+        today: null,
+        color: "gray",
+        average: 27.5,
+        averageBase: 17.5,
+        loop: 100,
+        added: 10,
+        low: true,
+        over: false,
+      },
+    },
   };
   assert.deepEqual((await call(body, { cookie }, occupancy)).data, expected);
+  const half = await call(
+    { ...body, selection: { ...body.selection, halfSov: true } },
+    { cookie },
+    occupancy,
+  );
+  assert.equal(half.data.rows.led.peak, 25);
   sql.exec(
     "DELETE FROM price_picker_player_occupancy WHERE player_id != 'ADQPLY003'",
   );
   assert.deepEqual((await call(body, { cookie }, occupancy)).data, {
-    updatedAt: expected.updatedAt,
+    ...expected,
     rows: {},
   });
+});
+
+test("Beläggning kräver en aktiv säljare eller administratör och följer plats- och kanalbehörigheter", async (t) => {
+  const { call, sql, code } = setup(t);
+  const query = {
+    flow: "butikstv",
+    selection: { start: "2090-01-01", months: 1, seconds: 10 },
+  };
+  const denied = (cookie) =>
+    assert.rejects(
+      call(
+        { ...query, role: "admin", staffView: true },
+        cookie ? { cookie } : {},
+        occupancy,
+      ),
+      { statusCode: 403 },
+    );
+  await denied();
+  const seller = await call(login(await code()));
+  const result = await call(query, { cookie: seller.cookie }, occupancy);
+  assert.deepEqual(Object.keys(result.data.rows).sort(), ["a", "b"]);
+  assert.doesNotMatch(
+    JSON.stringify(result.data),
+    /ADQPLY|AQVPLY|playerId|priceRule/,
+  );
+  assert.equal(result.data.rows.b.loop, 120);
+  await assert.rejects(
+    call({ ...query, ids: ["c"] }, { cookie: seller.cookie }, occupancy),
+    { statusCode: 400 },
+  );
+  sql.exec("UPDATE price_picker_staff SET role='Administratör' WHERE id=1");
+  await denied(seller.cookie);
+  const { cookie } = await call(login(await code()));
+  assert.deepEqual(
+    Object.keys((await call(query, { cookie }, occupancy)).data.rows).sort(),
+    ["a", "b", "c"],
+  );
+  sql.exec("UPDATE price_picker_settings SET channels='Storbild'");
+  await denied(cookie);
+  sql.exec(
+    "UPDATE price_picker_settings SET channels='Båda'; UPDATE price_picker_sessions SET expires_at=0",
+  );
+  await denied(cookie);
+});
+
+test("Dagens mätning hålls isär från vald period. Tomma dagar ersätts inte med gamla värden", async (t) => {
+  const { call, sql, code } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const today = new Date().toLocaleDateString("sv-SE", {
+    timeZone: "Europe/Stockholm",
+  });
+  sql
+    .prepare(
+      "UPDATE price_picker_player_occupancy SET days=? WHERE player_id='ADQPLY001'",
+    )
+    .run(JSON.stringify({ [today]: 40, "2090-01-02": 95 }));
+  const query = {
+    flow: "butikstv",
+    selection: { start: "2090-01-01", months: 1, seconds: 10 },
+  };
+  const { data } = await call(query, { cookie }, occupancy);
+  assert.equal(data.rows.a.today, 40);
+  assert.equal(data.rows.a.peak, 105);
+  assert.equal(data.rows.a.color, "red");
+  assert.equal(data.rows.a.days, 1);
+  query.selection.start = "2091-01-01";
+  const missing = (await call(query, { cookie }, occupancy)).data.rows.a;
+  assert.equal(missing.today, 40);
+  assert.equal(missing.days, 0);
+  assert.equal(missing.average, null);
+  assert.equal(missing.low, false);
+  query.selection.seconds = -1;
+  await assert.rejects(call(query, { cookie }, occupancy), { statusCode: 400 });
 });
