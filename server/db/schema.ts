@@ -128,17 +128,6 @@ export const static_content = sqliteTable("static_content", {
     .notNull(),
 });
 
-// Legacy snapshots retained for older deployments during the cutover.
-export const price_picker_catalog = sqliteTable("price_picker_catalog", {
-  id: integer("id").primaryKey(),
-  data: text("data", { mode: "json" }).notNull(),
-});
-
-export const price_picker_occupancy = sqliteTable("price_picker_occupancy", {
-  id: integer("id").primaryKey(),
-  data: text("data", { mode: "json" }).notNull(),
-});
-
 // Private workbook data. Keep separate from the editable CMS configuration.
 const pickerVisibility = () => ({
   salesOnly: integer("sales_only", { mode: "boolean" }).notNull(),

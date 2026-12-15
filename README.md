@@ -48,12 +48,15 @@ files. Check the actual tables first. Manual SQL migrations do not update
 `__drizzle_migrations`. If `price_picker_prices` exists, verify the other four
 tables below before proceeding and skip `0008` if it is already complete.
 
-These commands target the local database.
+These commands target the local database. Before applying `0009`, verify the
+copied data and ensure all active deployments use the five tables below.
+Skip `0009` if both legacy tables are already gone.
 
 ```sh
 npx wrangler d1 execute adinq --local --file=migrations/0006_price_picker.sql
 npx wrangler d1 execute adinq --local --file=migrations/0007_price_picker_images.sql
 npx wrangler d1 execute adinq --local --file=migrations/0008_price_picker_tables.sql
+npx wrangler d1 execute adinq --local --file=migrations/0009_remove_price_picker_snapshots.sql
 ```
 
 For production, replace `--local` with `--remote` only for migrations that have
@@ -63,10 +66,9 @@ Check the target database before deploying.
 ### Pricing and occupancy data
 
 Migration `0008` copies the existing snapshots from `price_picker_catalog`
-and `price_picker_occupancy` (row `id = 1`) into five private tables. The old
-snapshots remain available to earlier deployments. The new server reads only
-the new tables for pricing and occupancy. Changes to the snapshots will no
-longer affect it. On a fresh database without snapshots, populate the five
+and `price_picker_occupancy` (row `id = 1`) into five private tables. Migration
+`0009` removes both legacy tables. Older builds that read the snapshots will
+no longer work. On a fresh database without snapshots, populate the five
 tables from a trusted private source before enabling the picker.
 
 | Table | Contents |

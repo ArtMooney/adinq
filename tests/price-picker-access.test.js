@@ -134,16 +134,17 @@ function setup(t) {
       },
     }),
   );
-  sql.exec(
-    readFileSync(
-      new URL("../migrations/0008_price_picker_tables.sql", import.meta.url),
-      "utf8",
-    ),
-  );
-  // The new deployment must not rely on the legacy snapshots.
-  sql.exec(
-    "DROP TABLE price_picker_catalog; DROP TABLE price_picker_occupancy",
-  );
+  for (const migration of [
+    "0008_price_picker_tables",
+    "0009_remove_price_picker_snapshots",
+  ]) {
+    sql.exec(
+      readFileSync(
+        new URL(`../migrations/${migration}.sql`, import.meta.url),
+        "utf8",
+      ),
+    );
+  }
   const messages = [];
   globalThis.$fetch = async (_, { body }) => messages.push(body);
   t.after(() => {
