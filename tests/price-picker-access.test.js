@@ -856,6 +856,7 @@ test("Offert är knuten till säljare, ursprungsval och slutdatum. Kundvyn sakna
     [config.emailTo, contact.email, "Test@example.invalid"],
   );
   assert.match(messages.at(-2).get("text"), /48 kr/);
+  assert.equal(messages.at(-2).get("h:Reply-To"), config.emailTo);
   assert.doesNotMatch(messages.at(-2).get("text"), /invoice|999999|tier/);
   sql.exec(
     "UPDATE price_picker_prices SET rates='99' WHERE category='storbild'",
@@ -1079,6 +1080,7 @@ test("En extra intern kopia kan bara begäras en gång med originalets text och 
   await assert.rejects(call(copy, {}, booking), { statusCode: 410 });
   assert.equal(messages.length, 3);
   assert.equal(messages[2].get("to"), config.emailTo);
+  assert.equal(messages[2].get("h:Reply-To"), contact.email);
   assert.equal(messages[2].get("text"), messages[0].get("text"));
   assert.equal(
     messages[2].get("subject"),

@@ -95,7 +95,7 @@ export async function createOffer(event, config, request) {
   const { db, body, quote } = request;
   const { ref, until, document, seller } = prepareOffer(request, false);
   // Behåll samma jämförelsetext för länkar som redan har lämnats till kund.
-  const text = campaignText(request);
+  const text = campaignText({ ...request, includeLocationDates: false });
   const token = crypto.randomUUID() + crypto.randomUUID();
   const link = offerUrl(event, config, token);
   const tokenHash = await pickerHash(token);
@@ -142,7 +142,10 @@ export async function openOffer(event, db, config, token) {
   );
   if (!active) invalidPickerLink();
   const result = await validatePickerSelection(db, data.seller, data.campaign);
-  if (result.quote.total !== data.total || campaignText(result) !== data.text)
+  if (
+    result.quote.total !== data.total ||
+    campaignText({ ...result, includeLocationDates: false }) !== data.text
+  )
     throw createError({
       statusCode: 409,
       message:

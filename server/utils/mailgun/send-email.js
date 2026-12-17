@@ -1,4 +1,4 @@
-export async function sendEmail(from, to, subject, message, apiKey) {
+export async function sendEmail(from, to, subject, message, apiKey, replyTo) {
   const url = `https://api.eu.mailgun.net/v3/mg.framecore.se/messages`;
 
   try {
@@ -9,6 +9,7 @@ export async function sendEmail(from, to, subject, message, apiKey) {
         to: to,
         subject: subject,
         text: message,
+        ...(replyTo ? { "h:Reply-To": replyTo } : {}),
       }),
       headers: {
         Accept: "*/*",

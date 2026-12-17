@@ -24,6 +24,21 @@ export function periodLength(period) {
   );
 }
 
+// När sista LED-skylten tas bort används inomhusdatumet även i det enda
+// synliga datumfältet. Båda datumen finns kvar om skylten väljs igen.
+export function startField(period, tv, hasWeeks) {
+  return !tv && !hasWeeks && period.indoorStart !== ""
+    ? "indoorStart"
+    : "start";
+}
+
+// Formuläret visar totalt antal filmer och hur många av dem som behöver ljud.
+// Prisberäkning, utkast och offerter använder två ömsesidigt uteslutande artiklar.
+export function readyFilmCounts(total, audio) {
+  const withAudio = Math.min(total, audio);
+  return { btv_ready: total - withAudio, btv_ready_audio: withAudio };
+}
+
 export function moveCampaignStart(period, start, willys) {
   if (!willys && !period.months && period.end) {
     const days = periodLength(period);

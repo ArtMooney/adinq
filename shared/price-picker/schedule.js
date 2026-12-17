@@ -293,6 +293,9 @@ export function activeNumbers(plan) {
     )
   );
 }
+export function fullSharePercent(store) {
+  return Math.round((store.spotLength / store.loopSeconds) * 10000) / 100;
+}
 export function shareRatio(store, selection) {
   if (store.mediaType !== "storbild_led") return 1;
   const value = selection.shares?.[store.id];
@@ -306,6 +309,8 @@ export function shareRatio(store, selection) {
         store.loopSeconds > 0,
       "Ange en visningsandel mellan 0,1 och 50 %.",
     );
+    // Fältet visar två decimaler. Exempelvis 15 av 180 sekunder visas som 8,33 %.
+    if (value === fullSharePercent(store)) return 1;
     return Math.max(
       0.05,
       Math.min(5, (value * store.loopSeconds) / (store.spotLength * 100)),

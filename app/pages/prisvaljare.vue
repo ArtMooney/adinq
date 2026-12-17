@@ -690,7 +690,7 @@ useHead({
                     :key="option.id"
                     class="grid grid-cols-[1fr_auto] items-center gap-4 rounded border p-4"
                     :class="
-                      counts[option.id]
+                      materialCount(option.id)
                         ? 'border-white/60 bg-neutral-800'
                         : 'border-white/20'
                     "
@@ -699,10 +699,18 @@ useHead({
                       <h2
                         class="font-body mb-1 text-base leading-6 font-semibold"
                       >
-                        {{ option.name }}
+                        {{
+                          option.id === "btv_ready"
+                            ? "Färdiga filmer och bilder"
+                            : option.name
+                        }}
                       </h2>
                       <p
-                        v-if="option.subtitle && !(preview && option.internal)"
+                        v-if="
+                          option.id !== 'btv_ready' &&
+                          option.subtitle &&
+                          !(preview && option.internal)
+                        "
                         class="text-sm text-neutral-300"
                       >
                         {{ option.subtitle }}
@@ -711,10 +719,20 @@ useHead({
                         v-if="option.id === 'btv_ready'"
                         class="mt-1 text-xs text-neutral-300"
                       >
-                        Högst {{ option.maxCount }} färdiga filmer totalt,
-                        inklusive filmer med ljudläggning.
+                        Ange hela antalet, högst {{ option.maxCount }}. Välj
+                        sedan hur många som behöver ljudläggning.
+                      </p>
+                      <p
+                        v-if="option.id === 'btv_ready_audio'"
+                        class="mt-1 text-xs text-neutral-300"
+                      >
+                        Kvalitetssäkring ingår. Du betalar bara det här priset
+                        för varje film eller bild som vi ljudlägger.
                       </p>
                       <p class="my-2 text-sm">
+                        <template v-if="option.id === 'btv_ready'"
+                          >Med eget ljud ·
+                        </template>
                         <span
                           v-if="
                             showMaterialPrices && !(preview && option.internal)
@@ -751,14 +769,20 @@ useHead({
                     <span v-if="preview && option.internal" class="text-sm"
                       >{{ counts[option.id] }} st</span
                     >
-                    <label v-else class="text-xs"
-                      >Antal<input
+                    <label v-else class="text-xs">
+                      <span v-if="option.id === 'btv_ready'">Totalt</span>
+                      <span v-else-if="option.id === 'btv_ready_audio'"
+                        >Varav med ljud</span
+                      >
+                      <span v-else>Antal</span>
+                      <input
                         type="number"
                         min="0"
                         :max="materialLimit(option)"
-                        :value="counts[option.id] || 0"
+                        :value="materialCount(option.id)"
+                        :disabled="materialLimit(option) === 0"
+                        :aria-label="materialLabel(option)"
                         class="mt-2 block w-17 px-2 py-2 text-base"
-                        :aria-label="'Antal ' + option.name"
                         @input="changeCount(option, $event.target)"
                     /></label>
                   </div>
@@ -993,8 +1017,10 @@ import {
 import {
   campaignEnd,
   moveCampaignStart,
+  readyFilmCounts,
   removeSchedules,
   scheduleGrids,
+  startField,
 } from "~/utils/pricePicker.js";
 import { quickPackages } from "~/utils/pricePickerLocations.js";
 
@@ -1259,7 +1285,9 @@ export default {
       );
     },
     payload() {
-      const { start, end, seconds, months, weeks, days } = this.period;
+      const { end, seconds, months, weeks, days } = this.period;
+      const start =
+        this.period[startField(this.period, this.tv, this.hasWeeks)];
       const selection = {
         start,
         materials: Object.entries(this.counts)
@@ -2061,19 +2089,40 @@ export default {
         !this.willys,
       );
     },
-    materialLimit({ id, maxCount }) {
+    materialLabel({ id, name }) {
+      if (id === "btv_ready") return "Totalt antal färdiga filmer och bilder";
+      if (id === "btv_ready_audio") return "Varav med ljudläggning";
+      return "Antal " + name;
+    },
+    materialCount(id) {
       if (id === "btv_ready")
-        return maxCount - (this.counts.btv_ready_audio || 0);
-      if (id === "btv_ready_audio")
-        return maxCount - (this.counts.btv_ready || 0);
-      return maxCount;
+        return (
+          (this.counts.btv_ready || 0) + (this.counts.btv_ready_audio || 0)
+        );
+      return this.counts[id] || 0;
+    },
+    materialLimit({ id, maxCount }) {
+      return id === "btv_ready_audio"
+        ? this.materialCount("btv_ready")
+        : maxCount;
     },
     changeCount(option, input) {
       const count = input.valueAsNumber;
-      this.counts[option.id] = Number.isInteger(count)
+      const value = Number.isInteger(count)
         ? Math.max(0, Math.min(this.materialLimit(option), count))
         : 0;
-      if (input.value) input.value = this.counts[option.id];
+      if (input.value) input.value = value;
+      if (option.id === "btv_ready" || option.id === "btv_ready_audio") {
+        const total =
+          option.id === "btv_ready" ? value : this.materialCount("btv_ready");
+        const audio =
+          option.id === "btv_ready_audio"
+            ? value
+            : this.counts.btv_ready_audio || 0;
+        Object.assign(this.counts, readyFilmCounts(total, audio));
+        return;
+      }
+      this.counts[option.id] = value;
       if (!this.counts[option.id])
         for (const item of this.quote.materialOptions)
           if (item.requires === option.id) delete this.counts[item.id];

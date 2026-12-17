@@ -275,6 +275,7 @@
   </details>
 </template>
 <script>
+import { fullSharePercent } from "#shared/price-picker/schedule.js";
 export default {
   props: {
     catalog: Object,
@@ -328,12 +329,7 @@ export default {
     },
     setShare(store, value) {
       this.options.shares[store.id] =
-        value === "custom"
-          ? Math.min(
-              50,
-              Math.round((store.spotLength / store.loopSeconds) * 10000) / 100,
-            )
-          : value;
+        value === "custom" ? Math.min(50, fullSharePercent(store)) : value;
     },
     clearDiscount() {
       delete this.options.discountPct;

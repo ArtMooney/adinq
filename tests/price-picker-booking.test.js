@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { sendBooking } from "../server/utils/price-picker/booking.js";
+import { campaignPeriods } from "../server/utils/price-picker/periods.js";
 
 function setup(t) {
   const db = drizzle(":memory:");
@@ -97,9 +98,11 @@ test("En samtidig förfrågan levereras en gång och kundkvittot visar kampanj u
   assert.equal(confirmed, true);
   assert.equal(messages.length, 2);
   assert.equal(messages[0].get("to"), request.config.emailTo);
+  assert.equal(messages[0].get("h:Reply-To"), request.contact.email);
   assert.match(messages[0].get("text"), /2 × Paket/);
   assert.match(messages[0].get("text"), /Bara för mottagaren/);
   assert.equal(messages[1].get("to"), request.contact.email);
+  assert.equal(messages[1].get("h:Reply-To"), request.config.emailTo);
   assert.ok(messages[1].get("text").includes(reference));
   assert.match(messages[1].get("text"), /2 × Paket/);
   assert.match(messages[1].get("text"), /17 kr/);
@@ -115,6 +118,59 @@ test("En samtidig förfrågan levereras en gång och kundkvittot visar kampanj u
   await assert.rejects(sendBooking({ ...request, ip: "192.0.2.2" }), {
     statusCode: 429,
   });
+});
+
+test("Svar på kvittot går till ADinQ-säljaren och svar på interna kopior till kunden", async (t) => {
+  const { request, messages } = setup(t);
+  request.identity = { role: "sales", email: "saljare@adinq.se" };
+  request.contact.replyTo = "ignored@example.invalid";
+  await sendBooking(request);
+  assert.deepEqual(
+    messages.map((m) => m.get("h:Reply-To")),
+    [request.contact.email, request.identity.email, request.contact.email],
+  );
+});
+
+test("Bokningsmejl och kvitto anger rätt grundperiod mellan andra skyltars delperioder", async (t) => {
+  const periods = [
+    { start: "2030-01-01", end: "2030-01-28" },
+    { start: "2030-04-01", end: "2030-04-28" },
+  ];
+  for (const month of ["02", "03"]) {
+    const { request, messages } = setup(t);
+    request.identity = { role: "sales", email: "seller@example.invalid" };
+    request.stores = [
+      { id: "a", mediaType: "storbild_led", name: "Svista" },
+      { id: "b", mediaType: "storbild_led", name: "Arena" },
+    ];
+    request.selection = {
+      start: `2030-${month}-01`,
+      weeks: 4,
+      schedules: { b: { mode: "periods", periods } },
+    };
+    request.periods = campaignPeriods(request.stores, request.selection);
+    request.quote.items = [
+      { id: "a", schedule: "Alla dagar", activeDays: 28 },
+      {
+        id: "b",
+        schedule: periods.map((p) => p.start + " – " + p.end).join(", "),
+        activeDays: 56,
+      },
+    ];
+    await sendBooking(request);
+    assert.equal(messages.length, 3);
+    for (const mail of messages) {
+      const line = mail
+        .get("text")
+        .split("\n")
+        .find((s) => s.startsWith("Svista"));
+      assert.ok(line.includes(`2030-${month}-01 – 2030-${month}-28`));
+      assert.match(
+        mail.get("text"),
+        /Arena .*2030-01-01 – 2030-01-28, 2030-04-01 – 2030-04-28/,
+      );
+    }
+  }
 });
 
 test("Begränsning per klient upphör efter tio minuter", async (t) => {

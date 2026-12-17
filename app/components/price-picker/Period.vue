@@ -280,18 +280,23 @@
   </div>
 </template>
 <script>
-import { campaignEnd, periodLength } from "~/utils/pricePicker.js";
+import { campaignEnd, periodLength, startField } from "~/utils/pricePicker.js";
 import { maxCampaignDays } from "#shared/price-picker/schedule.js";
 export default {
   data: () => ({ maxCampaignDays }),
   computed: {
     start: {
       get() {
-        return this.period.pick ? this.period.calendarStart : this.period.start;
+        if (this.period.pick) return this.period.calendarStart;
+        return this.period[startField(this.period, this.tv, this.hasWeeks)];
       },
       set(value) {
         if (this.period.pick) this.period.calendarStart = value;
-        else this.period.start = value;
+        else {
+          const field = startField(this.period, this.tv, this.hasWeeks);
+          // Ett tomt huvudfält ska inte återgå till en borttagen skylts datum.
+          this.period[field] = field === "indoorStart" && !value ? null : value;
+        }
       },
     },
     lengths() {

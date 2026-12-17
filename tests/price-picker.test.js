@@ -8,8 +8,10 @@ import {
   nextStorePeriod,
   parseCampaignDate,
   periodLength,
+  readyFilmCounts,
   removeSchedules,
   scheduleGrids,
+  startField,
 } from "../app/utils/pricePicker.js";
 import {
   companyFields,
@@ -18,8 +20,10 @@ import {
   organizationType,
 } from "../shared/price-picker/contact.js";
 import {
+  fullSharePercent,
   periodOverview,
   scheduleRows,
+  shareRatio,
 } from "../shared/price-picker/schedule.js";
 import {
   offerDocument,
@@ -311,6 +315,30 @@ test("Storbild använder paketdifferenser, lokala veckonivåer och separata mån
   const priced = quote([offer], { weeks: 4, unitPrices: { d: 11 } }, "admin");
   assert.equal(priced.quoteCount, 0);
   assert.equal(priced.total, 44);
+});
+
+test("Ljudläggning ersätter kvalitetssäkring för valda filmer inom totalantalet", () => {
+  const cost = (total, audio) =>
+    quote(
+      [tv],
+      {
+        materials: Object.entries(readyFilmCounts(total, audio))
+          .filter(([, count]) => count)
+          .map(([id, count]) => ({ id, count })),
+      },
+      "customer",
+      {
+        materials: [
+          { ...film, id: "btv_ready", price: 600 },
+          { ...film, id: "btv_ready_audio", price: 1200 },
+        ],
+      },
+    ).material;
+  assert.equal(cost(1, 0), 600);
+  assert.equal(cost(1, 1), 1200);
+  assert.equal(cost(3, 2), 3000);
+  assert.equal(cost(1, 2), 1200);
+  assert.equal(cost(0, 2), 0);
 });
 
 test("Ljudpaketet inkluderar kvalitetssäkring och färdigt material kan sändas först", () => {
@@ -861,6 +889,32 @@ test("Lediga dagar i Willys påverkar inte priset. Datum måste vara unika och v
     );
   }
 });
+test("Förifylld visningsandel med två decimaler har samma pris som hel andel", () => {
+  const screen = { ...led, spotLength: 15, loopSeconds: 180 };
+  const percent = fullSharePercent(screen);
+  assert.equal(percent, 8.33);
+  const selection = { weeks: 4, shares: { b: percent } };
+  assert.equal(shareRatio(screen, selection), 1);
+  assert.equal(
+    quote([screen], selection, "sales").total,
+    quote([screen], { weeks: 4 }, "sales").total,
+  );
+  assert.ok(shareRatio(screen, { shares: { b: 8.32 } }) < 1);
+  assert.ok(shareRatio(screen, { shares: { b: 8.34 } }) > 1);
+});
+
+test("Separat inomhusstart följer med när sista LED-skylten tas bort och läggs tillbaka", () => {
+  const period = { start: "2030-01-01", indoorStart: "2030-03-01" };
+  const field = (hasWeeks) => startField(period, false, hasWeeks);
+  assert.equal(period[field(true)], "2030-01-01");
+  assert.equal(period[field(false)], "2030-03-01");
+  period[field(false)] = "2030-03-15";
+  assert.equal(period.indoorStart, "2030-03-15");
+  assert.equal(period[field(true)], "2030-01-01");
+  period.indoorStart = "";
+  assert.equal(period[field(false)], "2030-01-01");
+});
+
 test("Skärmar med kort period, separata starter, viktad visningsandel och fast skyltpris", () => {
   const start = "2030-01-01",
     indoorStart = "2030-02-01",

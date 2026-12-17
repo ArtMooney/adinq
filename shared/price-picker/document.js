@@ -1,6 +1,7 @@
 import {
   isPartner,
   dailyViews,
+  rangeFor,
   shareRatio,
   shareText,
 } from "#shared/price-picker/schedule.js";
@@ -122,6 +123,7 @@ export function campaignText({
   selection: s,
   stores,
   detailed = false,
+  includeLocationDates = true,
 }) {
   const signedLabel = s.offerLabel;
   // Behåll det befintliga jämförelseunderlaget för redan delade offerter.
@@ -135,8 +137,18 @@ export function campaignText({
   const monthly = Math.round(
     4.33 * stores.reduce((sum, store) => sum + (store.footfall || 0), 0),
   );
+  // Med egna delperioder kan mediets första och sista dag ligga utanför
+  // grundperioden. Då behöver även platser med ordinarie schema sina datum.
+  const mixedPeriods =
+    includeLocationDates &&
+    Object.values(s.schedules ?? {}).some((cfg) => cfg.mode === "periods");
   const screenLines = stores.map((store) => {
     const row = q.items?.find((i) => i.id === store.id);
+    const mode = s.schedules?.[store.id]?.mode;
+    const range =
+      mixedPeriods && mode !== "periods" && mode !== "dates"
+        ? rangeFor(store.mediaType, s)
+        : null;
     const share =
       store.mediaType === "storbild_led"
         ? shareText(shareRatio(store, s))
@@ -159,6 +171,7 @@ export function campaignText({
       detailed ? specifications(store, s) : store.resolution,
       row?.total === null ? "Enligt separat offert" : null,
       share,
+      range && range.start + " – " + range.end,
       schedule,
     ]
       .filter(Boolean)

@@ -81,9 +81,16 @@ export function safeField(value, max = 100, required = false) {
     });
   return value.trim();
 }
-export async function deliver(config, to, subject, text) {
+export async function deliver(config, to, subject, text, replyTo) {
   if (!config.emailFrom || !config.mailgunApiKey || !to) return false;
-  return sendEmail(config.emailFrom, to, subject, text, config.mailgunApiKey)
+  return sendEmail(
+    config.emailFrom,
+    to,
+    subject,
+    text,
+    config.mailgunApiKey,
+    validAddress(replyTo) ? replyTo : undefined,
+  )
     .then((response) => Boolean(response?.id))
     .catch(() => false);
 }

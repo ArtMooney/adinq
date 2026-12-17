@@ -159,6 +159,8 @@ export async function sendBooking(request) {
   const subject = title + " " + reference;
   const seller =
     request.identity.role !== "customer" ? request.identity.email : null;
+  const receiptReplyTo =
+    validAddress(seller) && /@adinq\.se$/i.test(seller) ? seller : emailTo;
   // Prepare the optional copy before sending. A failed copy must never cause
   // the browser to retry an order already accepted by Mailgun.
   const copyToken = request.event
@@ -167,9 +169,10 @@ export async function sendBooking(request) {
         subject,
         message,
         seller,
+        replyTo: contact.email,
       })
     : undefined;
-  await requireDelivery(config, emailTo, subject, message);
+  await requireDelivery(config, emailTo, subject, message, contact.email);
   const confirmation = binding
     ? "Tack för din beställning. Du har godkänt ADinQ:s allmänna villkor och bekräftat din behörighet."
     : "Tack för din förfrågan! Vi återkommer till dig. Ingen bokning har gjorts.";
@@ -203,11 +206,18 @@ export async function sendBooking(request) {
         ? ["", "ADinQ:s allmänna villkor · " + termsVersion, termsText]
         : []),
     ].join("\n"),
+    receiptReplyTo,
   );
   const copied =
     seller && seller.toLowerCase() !== emailTo.toLowerCase()
       ? validAddress(seller) &&
-        (await deliver(config, seller, "Säljarkopia · " + subject, message))
+        (await deliver(
+          config,
+          seller,
+          "Säljarkopia · " + subject,
+          message,
+          contact.email,
+        ))
       : true;
   return {
     reference,
@@ -222,12 +232,8 @@ export async function sendBooking(request) {
 // One extra internal copy of an existing order. Recipients and text never
 // come from the copy form. Keep the original reservation for duplicate checks.
 export async function sendBookingCopy(event, db, config, token) {
-  const { reference, subject, message, seller } = await unsealPickerData(
-    event,
-    config,
-    "copy",
-    token,
-  );
+  const { reference, subject, message, seller, replyTo } =
+    await unsealPickerData(event, config, "copy", token);
   const result = await db.get(sql`
     INSERT INTO price_picker_requests (ref, client, fingerprint, created_at)
     SELECT 'copy-' || ref, 'copy-' || client, 'copy-' || fingerprint, created_at
@@ -241,7 +247,7 @@ export async function sendBookingCopy(event, db, config, token) {
       message: "Kopian har redan begärts eller tiden har gått ut.",
     });
   const title = "Extra kopia · " + subject;
-  await requireDelivery(config, config.emailTo, title, message);
+  await requireDelivery(config, config.emailTo, title, message, replyTo);
   if (
     seller &&
     validAddress(seller) &&
@@ -250,7 +256,7 @@ export async function sendBookingCopy(event, db, config, token) {
     const active = await db.get(
       sql`SELECT 1 FROM price_picker_staff WHERE email = ${seller} AND role IN ('Säljare', 'Administratör')`,
     );
-    if (active) await deliver(config, seller, title, message);
+    if (active) await deliver(config, seller, title, message, replyTo);
   }
   return { ok: true };
 }
