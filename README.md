@@ -79,6 +79,11 @@ tables from a trusted private source before enabling the picker.
 | `price_picker_rules` | Shared pricing rules, adjustments and campaigns by key. |
 | `price_picker_player_occupancy` | Daily occupancy by player. All rows in an import share the same update timestamp. |
 
+For Storbild imports, keep `materialSpecNote`, `supportsMotion` and the original
+`screens` and `totalViewsPerDay` values in the location's `details`. The catalog
+counts two faces of an LED or quote-only sign as one physical screen. The
+picker halves daily views only for LED screens with half share of voice.
+
 Only signed-in sales staff and administrators can request occupancy. The
 server filters locations by role and channel, then aggregates daily readings
 in D1. For multiple players at one location, the highest reading each day
@@ -110,7 +115,9 @@ Use the following sections in the ADinQ CMS. The labels match the Swedish interf
   values. Remove an uploaded cover image to restore the site's default.
 - **Prisväljaren – platsbilder** — Add, replace or remove images for large
   screens. Use the location's `MP_ID` from the **Storbild** worksheet in Excel.
-  Images are stored under `cms-files/` in R2. Price imports preserve image assignments.
+  Images under `cms-files/` in R2 are public by direct link. The catalog only
+  returns image links for locations visible to the current role. Price imports
+  preserve image assignments.
 - **Prisväljaren – behörigheter** — Enter each staff member's name, email and
   role. Sales staff and administrators sign in through **Intern inloggning**
   using a one-time code sent by email. Each account allows one active session

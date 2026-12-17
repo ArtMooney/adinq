@@ -1,4 +1,8 @@
 import { periodDays } from "./periods.js";
+import {
+  materialForSelection,
+  productionForSeconds,
+} from "#shared/price-picker/materials.js";
 
 const monthTiers = [1, 3, 6, 12];
 const ledTables = {
@@ -236,32 +240,28 @@ function screenPrices(stores, pricing, selection, role) {
 }
 
 function materialOptions(stores, materials, flow, seconds, role) {
-  const motion = stores.filter((store) => store.supportsMotion).length;
-  const visitRestricted = stores.some((store) =>
-    ["Norra Norrland", "Södra Norrland", "Gävleborg"].includes(store.region),
-  );
-  const film =
-    seconds <= 7.5 ? "prod_5_7" : seconds <= 10 ? "prod_10" : "prod_15_20";
+  const customFilm =
+    flow === "butikstv" && ![5, 7.5, 10, 15, 20].includes(seconds)
+      ? productionForSeconds(seconds)
+      : null;
   const requires = {
     sb_anpassning_still: "sb_stillbild",
     sb_anpassning_mp4: "sb_film",
   };
   return materials
-    .filter((item) => {
-      if (item.flow !== flow || !canAccess(item, role)) return false;
-      if (item.id === "sb_film") return motion > 0;
-      if (item.id === "sb_anpassning_mp4") return motion > 1;
-      if (item.id === "sb_anpassning_still") return stores.length > 1;
-      if (isStaff(role)) return true;
-      if (item.id === "prod_visit") return !visitRestricted;
-      return (
-        !["prod_5_7", "prod_10", "prod_15_20"].includes(item.id) ||
-        item.id === film
-      );
-    })
+    .filter(
+      (item) =>
+        item.flow === flow &&
+        canAccess(item, role) &&
+        materialForSelection(item.id, stores, seconds, isStaff(role)) ===
+          item.id,
+    )
     .map(({ id, name, subtitle, description, price, days }) => ({
       id,
-      name,
+      name:
+        id === customFilm
+          ? `Produktion utan besök (${seconds.toLocaleString("sv-SE")} sekunder)`
+          : name,
       subtitle,
       description,
       price,

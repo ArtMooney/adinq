@@ -77,21 +77,12 @@
         Med dina val kan filmen vara högst {{ maxSeconds }} sekunder.
       </p>
     </div>
-    <ul v-else class="divide-y divide-white/15">
-      <li v-for="store in stores" :key="store.id" class="py-3">
-        <p>{{ store.name }}</p>
-        <p v-if="store.totalViewsPerDay" class="text-neutral-300">
-          {{ store.totalViewsPerDay.toLocaleString("sv-SE") }} visningar per dag
-        </p>
-        <p class="text-neutral-300">
-          {{
-            [store.resolution, store.stillFormat, store.motionFormat]
-              .filter(Boolean)
-              .join(" · ")
-          }}
-        </p>
-      </li>
-    </ul>
+    <PricePickerScreenSpecs
+      v-else
+      :stores="stores"
+      show-views
+      :half-sov="halfSov"
+    />
   </div>
 </template>
 <script>
@@ -103,6 +94,7 @@ export default {
     hasWeeks: Boolean,
     tv: Boolean,
     willys: Boolean,
+    halfSov: Boolean,
     maxSeconds: Number,
   },
 };

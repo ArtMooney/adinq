@@ -65,6 +65,9 @@ export async function pickerCatalogue(db, identity) {
   ]);
   const photos = new Map(rows.map(({ id, photo }) => [id, photo]));
   function location(s) {
+    const doubleSided =
+      s.screens === 2 &&
+      ["storbild_led", "storbild_offert"].includes(s.mediaType);
     return {
       id: s.id,
       name: s.name,
@@ -72,7 +75,8 @@ export async function pickerCatalogue(db, identity) {
       city: s.city,
       region: s.region,
       address: s.address,
-      screens: s.screens,
+      screens: doubleSided ? 1 : s.screens,
+      doubleSided,
       mediaType: s.mediaType,
       lat: s.lat,
       lng: s.lng,
@@ -96,6 +100,8 @@ export async function pickerCatalogue(db, identity) {
     butikstv: stores.butikstv.map(location),
     storbild: stores.storbild.map((store) => ({
       ...location(store),
+      supportsMotion: !!store.supportsMotion,
+      materialSpecNote: store.materialSpecNote,
       photo: cmsImage(photos.get(store.id)),
     })),
     willys:

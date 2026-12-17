@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { campaignEnd, moveCampaignStart } from "../app/utils/pricePicker.js";
+import { materialForSelection } from "../shared/price-picker/materials.js";
 import { calculateQuote } from "../server/utils/price-picker/pricing.js";
 import {
   campaignPeriods,
@@ -112,6 +114,87 @@ test("Publika svar innehåller bara summerade priser och tillåtna material", ()
     assert.throws(() => quote(stores), RangeError);
   }
   assert.throws(() => quote([offer], {}, "sales"), RangeError);
+});
+
+test("Egen filmlängd använder närmaste produktionspaket utan att avrunda sändningstiden", () => {
+  const options = {
+    materials: [
+      { ...film, id: "prod_5_7", price: 42 },
+      { ...film, price: 54 },
+      { ...film, id: "prod_15_20", price: 60 },
+    ],
+  };
+  for (const [seconds, id, price] of [
+    [8, "prod_5_7", 42],
+    [8.5, "prod_5_7", 42],
+    [9, "prod_10", 54],
+    [10.5, "prod_10", 54],
+    [12.5, "prod_10", 54],
+    [13, "prod_15_20", 60],
+  ]) {
+    const result = quote(
+      [tv],
+      { seconds, materials: [{ id, count: 2 }] },
+      "customer",
+      options,
+    );
+    assert.deepEqual(
+      result.materialOptions.map((item) => item.id),
+      [id],
+    );
+    assert.equal(result.material, price * 2);
+    assert.ok(
+      result.materialOptions[0].name.includes(
+        seconds.toLocaleString("sv-SE") + " sekunder",
+      ),
+    );
+    if (seconds === 12.5) assert.equal(result.butikstv, 81);
+  }
+  const selection = { seconds: 8, materials: [{ id: "prod_10", count: 1 }] };
+  assert.throws(() => quote([tv], selection, "customer", options), RangeError);
+  assert.equal(quote([tv], selection, "sales", options).material, 54);
+});
+
+test("Vid ändrat urval följer produktion och material de nya platserna", () => {
+  const north = { ...tv, region: "Gävleborg" };
+  assert.equal(
+    materialForSelection("prod_visit", [tv, north], 10, false),
+    null,
+  );
+  assert.equal(
+    materialForSelection("prod_visit", [tv, north], 10, true),
+    "prod_visit",
+  );
+  assert.equal(materialForSelection("prod_15_20", [tv], 10, false), "prod_10");
+  assert.equal(
+    materialForSelection("prod_15_20", [tv], 10, true),
+    "prod_15_20",
+  );
+  assert.equal(materialForSelection("btv_ready", [tv], 8, false), "btv_ready");
+  const motion = { ...led, id: "m", supportsMotion: true };
+  assert.equal(materialForSelection("sb_film", [led]), null);
+  assert.equal(materialForSelection("sb_film", [motion, led]), "sb_film");
+  assert.equal(materialForSelection("sb_anpassning_mp4", [motion, led]), null);
+  assert.equal(materialForSelection("sb_anpassning_still", [led]), null);
+});
+
+test("Rikspaket och flytt av egna datum behåller antalet kalenderdagar", () => {
+  assert.equal(campaignEnd("2026-12-31", 7), "2027-01-06");
+  assert.equal(campaignEnd("2028-02-29", 1), "2028-02-29");
+  assert.equal(campaignEnd("2028-01-01", 366), "2028-12-31");
+  assert.equal(campaignEnd("", 7), "");
+  assert.equal(campaignEnd("2027-01-01", 0), "");
+  const period = { start: "2026-12-31", end: "2027-01-21", months: 0 };
+  moveCampaignStart(period, "2027-01-14", false);
+  assert.equal(period.start, "2027-01-14");
+  assert.equal(period.end, "2027-02-04");
+  moveCampaignStart(period, "2027-03-26", false);
+  assert.equal(periodDays(period.start, period.end), 22);
+  moveCampaignStart(period, "2027-01-10", true);
+  assert.equal(period.end, "2027-04-16");
+  period.months = 1;
+  moveCampaignStart(period, "2027-02-10", false);
+  assert.equal(period.end, "2027-04-16");
 });
 
 test("Butiks-TV räknar påslag och prisjustering före rangordning och mängdrabatt", () => {

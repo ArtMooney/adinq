@@ -173,10 +173,12 @@ definePageMeta({ keepalive: false });
               :has-months="hasMonths"
               :has-weeks="hasWeeks"
               :willys="willys"
+              :half-sov="!!options.halfSov"
               :stores="stores"
               :max-seconds="maxSeconds"
             />
             <template v-if="step === 2">
+              <PricePickerScreenSpecs v-if="!tv" :stores="stores" />
               <p class="text-sm text-neutral-300">
                 Välj kvalitetssäkring för färdigt material eller låt oss
                 producera din reklam. Ange antal för varje val.
@@ -198,6 +200,13 @@ definePageMeta({ keepalive: false });
                   <p v-if="option.subtitle" class="text-sm text-neutral-300">
                     {{ option.subtitle }}
                   </p>
+                  <p
+                    v-if="option.id === 'btv_ready'"
+                    class="mt-1 text-xs text-neutral-300"
+                  >
+                    Högst {{ option.maxCount }} färdiga filmer totalt, inklusive
+                    filmer med ljudläggning.
+                  </p>
                   <p class="my-2 text-sm">
                     {{ money(option.price) }} · {{ option.days }} arbetsdagar
                   </p>
@@ -215,7 +224,7 @@ definePageMeta({ keepalive: false });
                   >Antal<input
                     type="number"
                     min="0"
-                    :max="option.maxCount"
+                    :max="materialLimit(option)"
                     :value="counts[option.id] || 0"
                     class="mt-2 block w-17 px-2 py-2 text-base"
                     :aria-label="'Antal ' + option.name"
@@ -271,7 +280,7 @@ definePageMeta({ keepalive: false });
               :flow="flow"
               :quote="quote"
               :has-months="hasMonths"
-              :has-led="hasWeeks"
+              :has-led="hasLed"
               :willys="willys"
               :money="money"
               @reset="resetOptions"
@@ -287,7 +296,7 @@ definePageMeta({ keepalive: false });
             :loading="loading"
             :error="priceError"
             :money="money"
-            @move="period.start = $event"
+            @move="moveCampaignStart(period, $event, willys)"
           >
             <div class="flex flex-wrap gap-2 print:hidden">
               <button
@@ -328,6 +337,9 @@ definePageMeta({ keepalive: false });
 </template>
 
 <script>
+import { materialForSelection } from "#shared/price-picker/materials.js";
+import { campaignEnd, moveCampaignStart } from "~/utils/pricePicker.js";
+
 const currency = new Intl.NumberFormat("sv-SE", {
   style: "currency",
   currency: "SEK",
@@ -443,6 +455,9 @@ export default {
     hasWeeks() {
       return this.stores.some((s) => s.mediaType.startsWith("storbild_"));
     },
+    hasLed() {
+      return this.stores.some((s) => s.mediaType === "storbild_led");
+    },
     maxSeconds() {
       return Math.min(
         this.willys ? 15 : 20,
@@ -494,9 +509,7 @@ export default {
   watch: {
     payload: "refreshQuote",
     occupancyQuery: "refreshOccupancy",
-    "period.seconds"() {
-      this.counts = {};
-    },
+    "period.seconds": "syncMaterials",
   },
   mounted() {
     if ("BroadcastChannel" in window) {
@@ -514,6 +527,7 @@ export default {
     window.removeEventListener("pageshow", this.onPageShow);
   },
   methods: {
+    moveCampaignStart,
     refreshOccupancy() {
       clearTimeout(this.occupancyTimer);
       this.occupancy = null;
@@ -581,10 +595,17 @@ export default {
       this.period = initialPeriod();
       this.receipt = null;
       this.sendError = "";
-      this.selectStores([], false);
+      this.ids = [];
+      this.willys = false;
+      this.counts = {};
+      this.resetOptions();
       if (import.meta.client) window.scrollTo(0, 0);
     },
     selectStores(ids, willys) {
+      if (this.willys && !willys) {
+        this.period.months = 0;
+        this.period.end = campaignEnd(this.period.start, this.period.days);
+      }
       this.ids = ids;
       this.willys = willys;
       if (this.tv)
@@ -592,8 +613,29 @@ export default {
           this.maxSeconds,
           this.period.seconds || 10,
         );
-      this.counts = {};
-      this.resetOptions();
+      this.syncMaterials();
+      for (const id of Object.keys(this.options.unitPrices)) {
+        if (willys || !ids.includes(id)) delete this.options.unitPrices[id];
+      }
+      if (!this.hasMonths) delete this.options.tierMonths;
+      if (!this.hasLed) {
+        delete this.options.tierWeeks;
+        delete this.options.halfSov;
+      }
+    },
+    syncMaterials() {
+      if (!this.stores.length) return;
+      for (const [id, count] of Object.entries(this.counts)) {
+        const next = materialForSelection(
+          id,
+          this.stores,
+          this.period.seconds,
+          this.staff,
+        );
+        if (next === id) continue;
+        delete this.counts[id];
+        if (next && count) this.counts[next] = count;
+      }
     },
     resetOptions() {
       this.options = { unitPrices: {} };
@@ -608,10 +650,17 @@ export default {
         !this.willys,
       );
     },
+    materialLimit({ id, maxCount }) {
+      if (id === "btv_ready")
+        return maxCount - (this.counts.btv_ready_audio || 0);
+      if (id === "btv_ready_audio")
+        return maxCount - (this.counts.btv_ready || 0);
+      return maxCount;
+    },
     changeCount(option, input) {
       const count = input.valueAsNumber;
       this.counts[option.id] = Number.isInteger(count)
-        ? Math.max(0, Math.min(option.maxCount, count))
+        ? Math.max(0, Math.min(this.materialLimit(option), count))
         : 0;
       if (input.value) input.value = this.counts[option.id];
       if (!this.counts[option.id])
@@ -623,9 +672,11 @@ export default {
       const payload = this.payload;
       this.priceError = "";
       this.sendError = "";
-      this.loading = !!payload.ids.length;
+      this.loading = !!payload.ids.length && payload.selection.end !== "";
       if (!this.loading) {
         this.quote = null;
+        if (payload.ids.length)
+          this.priceError = "Ange ett slutdatum för kampanjen.";
         return;
       }
       this.timer = setTimeout(async () => {
@@ -646,7 +697,6 @@ export default {
       }, 180);
     },
     go(index) {
-      if (index < 2 && this.priceError) this.counts = {};
       this.step = index;
       this.$refs.wizard.scrollIntoView({ block: "start" });
     },

@@ -141,8 +141,13 @@ const chainLogos = new Map([
               class="flex flex-wrap items-center gap-2 text-xs text-neutral-300 sm:justify-end"
             >
               <span>
-                {{ store.screens }}
-                {{ store.screens === 1 ? "skärm" : "skärmar" }}
+                <template v-if="store.doubleSided"
+                  >1 dubbelsidig skärm</template
+                >
+                <template v-else>
+                  {{ store.screens }}
+                  {{ store.screens === 1 ? "skärm" : "skärmar" }}
+                </template>
                 <span v-if="store.maxSeconds"> · {{ store.maxSeconds }} s</span>
               </span>
               <PricePickerOccupancyBadge
@@ -212,6 +217,9 @@ const chainLogos = new Map([
           }}
         </p>
         <p>{{ preview.description }}</p>
+        <p v-if="preview.materialSpecNote" class="mt-2 text-sm">
+          {{ preview.materialSpecNote }}
+        </p>
       </template>
     </dialog>
   </div>

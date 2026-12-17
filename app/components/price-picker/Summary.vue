@@ -25,7 +25,9 @@
       <template v-else-if="quote">
         <div v-for="period in quote.periods" :key="period.label">
           <p class="font-semibold">
-            {{ period.label }}<span v-if="tv"> · {{ selection.seconds }} s</span
+            {{ period.label
+            }}<span v-if="tv">
+              · {{ selection.seconds.toLocaleString("sv-SE") }} s</span
             ><span v-else-if="selection.halfSov && period.label === 'Storbild'">
               · Halv visningsandel</span
             >

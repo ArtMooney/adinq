@@ -212,6 +212,48 @@ test("CMS styr start- och platsbilder oberoende av prisimport och synlighet", as
   assert.equal(cleared.startImages.storbild, undefined);
 });
 
+test("Katalogen räknar dubbelsidiga skyltar en gång och begränsar offertuppgifter till admin", async (t) => {
+  const { call, sql, code } = setup(t);
+  sql.exec(`UPDATE price_picker_locations SET details=json_set(details, '$.screens', 2);
+    UPDATE price_picker_locations SET details=json_set(details,
+      '$.supportsMotion', 1, '$.materialSpecNote', 'Minst 24 pixlar', '$.totalViewsPerDay', 612)
+      WHERE id='led';
+    INSERT INTO price_picker_locations (flow, id, sort_order, name, chain, sales_only, admin_only, details) VALUES
+      ('storbild','golf',1,'Golf','',0,0,'{"mediaType":"golftv","screens":2}'),
+      ('storbild','offer',2,'Offert','',0,1,'{"mediaType":"storbild_offert","screens":2,"materialSpecNote":"Specialkrav"}');
+    INSERT INTO price_picker_images (title, marketplace_id, photo) VALUES ('Offert','offer','offert.jpg')`);
+  const customer = (await call()).data;
+  assert.equal(customer.butikstv[0].screens, 2);
+  const [led, golf] = customer.storbild;
+  assert.equal(led.screens, 1);
+  assert.equal(led.doubleSided, true);
+  assert.equal(led.totalViewsPerDay, 612);
+  assert.equal(led.supportsMotion, true);
+  assert.equal(led.materialSpecNote, "Minst 24 pixlar");
+  assert.equal(golf.screens, 2);
+  assert.equal(golf.doubleSided, false);
+  const seller = await call(login(await code()));
+  for (const view of [
+    customer,
+    (await call(null, { cookie: seller.cookie })).data,
+  ]) {
+    assert.equal(view.storbild.length, 2);
+    assert.doesNotMatch(
+      JSON.stringify(view),
+      /Specialkrav|offert\.jpg|priceModel/,
+    );
+  }
+  sql.exec("UPDATE price_picker_staff SET role='Administratör' WHERE id=1");
+  const { cookie } = await call(login(await code()));
+  const offer = (await call(null, { cookie })).data.storbild.find(
+    (s) => s.id === "offer",
+  );
+  assert.equal(offer.photo, "/cms-files/offert.jpg");
+  assert.equal(offer.materialSpecNote, "Specialkrav");
+  assert.equal(offer.doubleSided, true);
+  assert.equal(offer.screens, 1);
+});
+
 test("Kundens val kontrolleras mot CMS och serverns pris både vid beräkning och bokning", async (t) => {
   const { call, sql, messages } = setup(t);
   const body = {
