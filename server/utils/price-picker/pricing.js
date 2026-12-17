@@ -168,8 +168,11 @@ function tvPrices(stores, pricing, selection, role, slice) {
 
 function willysPrices(stores, butiksTv, pricing, selection, role) {
   const { willysDays: days, seconds } = selection;
+  // En delad kundkampanj ska fortfarande omfatta hela den publika kedjan,
+  // även när säljaren arbetar vidare med den i sin egen kalkyl.
+  const packageRole = selection.publicWillys === true ? "customer" : role;
   const eligible = butiksTv.filter(
-    (store) => store.chain === "Willys" && canAccess(store, role),
+    (store) => store.chain === "Willys" && canAccess(store, packageRole),
   );
   const ids = new Set(eligible.map((store) => store.id));
   check(
@@ -547,6 +550,8 @@ export function calculateQuote({
     "Kontrollera filmlängden för valda butiker.",
   );
   check(!willysDays || tv);
+  if (selection.publicWillys != null)
+    check(isStaff(role) && willysDays && selection.publicWillys === true);
   if (
     (tv && !willysDays && !selection.end) ||
     stores.some((s) => s.mediaType === "golftv")

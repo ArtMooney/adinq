@@ -22,9 +22,34 @@ import {
 } from "~~/server/utils/price-picker/communication";
 import { validLeadTime } from "~~/server/utils/price-picker/periods";
 import { reserveRequest } from "~~/server/utils/price-picker/booking";
-import { campaignText } from "#shared/price-picker/document.js";
-import { isPartner, rangeFor } from "#shared/price-picker/schedule.js";
+import { campaignText, locationPeriod } from "#shared/price-picker/document.js";
+import { isPartner } from "#shared/price-picker/schedule.js";
 import { pickerHash } from "~~/server/utils/price-picker/hash";
+
+// Ta bara med mottagarens platser och de datum som gäller för varje plats.
+function scheduleLines(stores, selection, quote) {
+  const lines = [];
+  if (selection.willysDays) {
+    const { start, end, dates } = quote.periods[0];
+    lines.push(
+      dates ? "Valda dagar · " + dates.join(", ") : start + " – " + end,
+    );
+  }
+  const schedules = new Map(quote.items.map((row) => [row.id, row.schedule]));
+  for (const store of stores) {
+    lines.push(
+      [
+        store.name,
+        store.city,
+        locationPeriod(store, selection),
+        schedules.get(store.id),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    );
+  }
+  return lines;
+}
 
 export default defineEventHandler(async (event) => {
   const db = await pickerRequest(event);
@@ -35,7 +60,12 @@ export default defineEventHandler(async (event) => {
     body?.sellerPhone,
   );
   const action = body?.action;
-  if (action === "openShare") return openShare(event, db, config, body.token);
+  if (action === "openShare") {
+    const shared = await openShare(event, db, config, body.token);
+    if (identity.role !== "customer" && shared.selection.willysDays)
+      shared.selection.publicWillys = true;
+    return shared;
+  }
   if (action === "openOffer") {
     const offer = await openOffer(event, db, config, body.token);
     return { ...offer.view, canRequest: validLeadTime(offer.quote) };
@@ -199,9 +229,9 @@ export default defineEventHandler(async (event) => {
         identity.name,
         identity.email,
         identity.phone,
-        ...quote.periods.map((p) => p.label + " · " + p.start + " – " + p.end),
+        quote.periods.map((p) => p.label).join(" + "),
         selection.seconds ? selection.seconds + " sekunder" : null,
-        stores.map((s) => s.name).join(", "),
+        ...scheduleLines(stores, selection, quote),
         body.script.trim(),
       ]
         .filter(Boolean)
@@ -218,21 +248,7 @@ export default defineEventHandler(async (event) => {
         statusCode: 503,
         message: "Förfrågningar till Power Pictures är avstängda i CMS.",
       });
-    // Kampanjens ytterdatum kan höra till helt andra butiker.
-    const { start, end } = rangeFor("butikstv", selection);
-    const lines = places.map((s) => {
-      const mode = selection.schedules?.[s.id]?.mode;
-      const range =
-        mode === "periods" || mode === "dates" ? null : start + " – " + end;
-      return [
-        s.name,
-        s.city,
-        range,
-        quote.items.find((i) => i.id === s.id)?.schedule,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-    });
+    const lines = scheduleLines(places, selection, quote);
     await reserve(
       identity.email,
       await pickerHash(JSON.stringify([lines, selection.seconds])),

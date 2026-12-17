@@ -169,6 +169,12 @@ const chainLogos = new Map([
                 }}
               </div>
               <strong>{{ store.name }}</strong><br />
+              <span
+                v-if="store.internal || store.hasCommission"
+                class="block text-xs font-medium text-amber-900"
+              >
+                {{ staffLabels(store) }}
+              </span>
               {{ [store.address, store.city].filter(Boolean).join(", ") }}<br />
               {{
                 store.doubleSided
@@ -297,6 +303,11 @@ const chainLogos = new Map([
                   @error="$event.target.hidden = true"
                 />
               </strong>
+              <span
+                v-if="store.internal || store.hasCommission"
+                class="mt-1 block w-fit rounded border border-amber-400/40 px-2 py-0.5 text-xs font-medium text-amber-200 print:hidden"
+                >{{ staffLabels(store) }}</span
+              >
               <span class="text-xs text-neutral-300">
                 {{ store.address || store.city }}
                 <span v-if="city">
@@ -527,6 +538,14 @@ export default {
   },
 
   methods: {
+    staffLabels(store) {
+      return [
+        store.internal && "Intern plats",
+        store.hasCommission && "Provision",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    },
     previousPhoto(delta) {
       const pictures = this.photos;
       const pos = pictures.findIndex((s) => s.id === this.preview?.id);

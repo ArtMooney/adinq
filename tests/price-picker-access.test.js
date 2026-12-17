@@ -323,6 +323,24 @@ test("Besökssiffror följer platsens behörighet utan att exponera rådata", as
   assert.doesNotMatch(JSON.stringify(staff), /Internt/);
 });
 
+test("Interna platser och provision markeras bara i personalkatalogen", async (t) => {
+  const { call, sql, code } = setup(t);
+  sql.exec(
+    "UPDATE price_picker_locations SET details=json_set(details,'$.hasCommission',1) WHERE id IN ('a','b')",
+  );
+  const customer = (await call()).data;
+  assert.doesNotMatch(JSON.stringify(customer), /hasCommission|internal/);
+  const { cookie } = await call(login(await code()));
+  const staff = (await call(null, { cookie })).data;
+  assert.deepEqual(
+    staff.butikstv.map((s) => [s.id, s.internal, s.hasCommission]),
+    [
+      ["a", false, true],
+      ["b", true, true],
+    ],
+  );
+});
+
 test("Ett utkast återställer bara kampanjval och prövas på nytt mot dagens katalog", async (t) => {
   const { call, sql, messages } = setup(t);
   const selection = {
@@ -620,6 +638,61 @@ test("Rikspaketet kräver hela den synliga kedjan även med filtrerade databasfr
   await assert.rejects(call({ ...body, ids: ["a", "c"] }, { cookie }, quote), {
     statusCode: 400,
   });
+});
+
+test("Delat Willys-paket behåller hela kundens urval genom säljarens utkast, offert och bokning", async (t) => {
+  const { call, code, sql, messages } = setup(t);
+  sql.exec(`UPDATE price_picker_materials SET flow='butikstv', id='btv_ready';
+    UPDATE price_picker_locations SET name='Intern butik' WHERE id='b';`);
+  const body = {
+    flow: "butikstv",
+    ids: ["a"],
+    step: 3,
+    selection: {
+      start: "2090-01-01",
+      seconds: 10,
+      willysDays: 1,
+      materials: [{ id: "btv_ready", count: 1 }],
+    },
+  };
+  const share = (await call({ ...body, action: "share" }, {}, campaign)).data;
+  const token = new URLSearchParams(new URL(share.url).hash.slice(1)).get(
+    "kampanj",
+  );
+  const open = { action: "openShare", token };
+  assert.deepEqual((await call(open, {}, campaign)).data, body);
+  const { cookie } = await call(login(await code()));
+  const shared = (await call(open, { cookie }, campaign)).data;
+  assert.deepEqual(shared.ids, body.ids);
+  assert.equal((await call(shared, { cookie }, quote)).data.total, 14);
+  await assert.rejects(call({ ...shared, ids: ["b"] }, { cookie }, quote), {
+    statusCode: 400,
+  });
+  await assert.rejects(
+    call({ ...shared, ids: ["a", "b"] }, { cookie }, quote),
+    { statusCode: 400 },
+  );
+  const saved = (await call({ ...shared, action: "save" }, { cookie }, draft))
+    .data;
+  const restored = (
+    await call({ action: "restore", token: saved.token }, { cookie }, draft)
+  ).data;
+  const offer = (
+    await call(
+      { ...restored, action: "offer", until, expectedTotal: 14 },
+      { cookie },
+      campaign,
+    )
+  ).data;
+  assert.doesNotMatch(offer.document, /Intern butik/);
+  await call(
+    { offerToken: offer.token, contact, expectedTotal: 14 },
+    {},
+    booking,
+  );
+  assert.doesNotMatch(messages.at(-1).get("text"), /Intern butik/);
+  sql.exec("UPDATE price_picker_locations SET sales_only=0 WHERE id='b'");
+  await assert.rejects(call(shared, { cookie }, quote), { statusCode: 400 });
 });
 
 test("Pris och beläggning läser bara valda platser och spelare", async (t) => {
@@ -1068,6 +1141,76 @@ test("En avaktiverad säljares offert kan inte öppnas eller användas för en b
   );
   assert.equal(messages.length, 1);
 });
+test("Enskilda Willys-dagar följer med till partner och produktion utan mellanliggande dagar", async (t) => {
+  const { call, sql, code, messages } = setup(t);
+  sql.exec(`UPDATE price_picker_settings SET partner_email='partner@example.invalid';
+    UPDATE price_picker_locations SET name='PP - Partner' WHERE id='b';
+    UPDATE price_picker_locations SET name='Egen butik' WHERE id='a';
+    UPDATE price_picker_materials SET id='prod_portalen', flow='butikstv', sales_only=1;
+    INSERT INTO price_picker_prices VALUES ('willysRiks','','d2','{"len10":21}');`);
+  const { cookie } = await call(login(await code()));
+  const body = {
+    flow: "butikstv",
+    ids: ["a", "b"],
+    expectedTotal: 23,
+    selection: {
+      start: "2090-01-04",
+      willysDays: 2,
+      willysDates: ["2090-01-04", "2090-01-25"],
+      seconds: 10,
+      materials: [{ id: "prod_portalen", count: 1 }],
+    },
+  };
+  for (const action of ["partner", "production"]) {
+    await call({ ...body, action, script: "Manus" }, { cookie }, campaign);
+    const text = messages.at(-1).get("text");
+    assert.match(text, /Valda dagar · 2090-01-04, 2090-01-25/);
+    assert.doesNotMatch(text, /2090-01-04 – 2090-01-25|23 kr/);
+    assert.match(text, /PP - Partner/);
+    assert.equal(text.includes("Egen butik"), action === "production");
+  }
+});
+
+test("Produktionsunderlaget anger butikernas grundperiod, veckodagar och separata delperioder", async (t) => {
+  const { call, sql, code, messages } = setup(t);
+  sql.exec(`UPDATE price_picker_materials SET id='prod_portalen', flow='butikstv', sales_only=1;
+    UPDATE price_picker_locations SET name='Butik ' || id;`);
+  const { cookie } = await call(login(await code()));
+  const body = {
+    flow: "butikstv",
+    ids: ["a", "b"],
+    selection: {
+      start: "2090-01-01",
+      months: 1,
+      seconds: 10,
+      materials: [{ id: "prod_portalen", count: 1 }],
+      schedules: {
+        a: { mode: "weekdays", weekdays: [1, 3] },
+        b: {
+          mode: "periods",
+          periods: [
+            { start: "2090-03-01", end: "2090-03-07" },
+            { start: "2090-03-21", end: "2090-03-28" },
+          ],
+        },
+      },
+    },
+  };
+  const q = (await call(body, { cookie }, quote)).data;
+  await call(
+    { ...body, action: "production", script: "Manus", expectedTotal: q.total },
+    { cookie },
+    campaign,
+  );
+  const text = messages.at(-1).get("text");
+  assert.match(text, /Butik a .*2090-01-01 – 2090-01-31 · Mån, Ons/);
+  assert.match(
+    text,
+    /Butik b .*2090-03-01 – 2090-03-07, 2090-03-21 – 2090-03-28/,
+  );
+  assert.doesNotMatch(text, /2090-01-01 – 2090-03-28/);
+});
+
 test("Manus kräver säljbehörighet och Portalen. Produktion får inga priser eller fakturauppgifter", async (t) => {
   const { call, code, sql, messages } = setup(t);
   const { cookie } = await call(login(await code()));

@@ -28,6 +28,7 @@ import {
   shareRatio,
 } from "../shared/price-picker/schedule.js";
 import {
+  campaignText,
   offerDocument,
   bookingText,
   portalGuide,
@@ -1776,6 +1777,62 @@ test("Periodöversikten separerar överlapp och utelämnar uppehåll", () => {
   assert.equal(row.every, 3);
   assert.equal(row.anchor, start);
   assert.equal(periodOverview([row]), null);
+});
+
+test("Offert och kopierad sammanställning visar format, separata perioder och jämförelsepris", () => {
+  const stores = [
+    { ...led, name: "Torget", resolution: "640x320", supportsMotion: false },
+    {
+      id: "g",
+      name: "Klubben",
+      mediaType: "golftv",
+      resolution: "1080x1920",
+      supportsMotion: true,
+      motionFormat: "MP4, 7 sek",
+    },
+  ];
+  const input = {
+    stores,
+    pricing,
+    role: "admin",
+    selection: {
+      start: "2027-01-01",
+      weeks: 4,
+      indoorStart: "2027-03-01",
+      months: 3,
+    },
+  };
+  const q = calculateQuote(input);
+  q.periods = campaignPeriods(stores, input.selection);
+  q.comparison = comparePeriods(input, q);
+  const summary = { ...input, quote: q };
+  const copy = campaignText({ ...summary, clipboard: true });
+  const doc = offerDocument(summary, { ref: "TEST", customer: {}, seller: {} });
+  for (const text of [copy, doc]) {
+    assert.match(
+      text,
+      /Torget .*640x320.*Endast stillbild.*2027-01-01 – 2027-01-28/,
+    );
+    assert.match(
+      text,
+      /Klubben .*1080x1920.*MP4, 7 sek.*2027-03-01 – 2027-05-31/,
+    );
+    assert.match(text, /Jämförelsepris · 24 kr\/vecka \+ 23 kr\/månad/);
+  }
+  assert.doesNotMatch(copy, /Helår/);
+  assert.doesNotMatch(
+    campaignText({
+      ...summary,
+      clipboard: true,
+      selection: { ...input.selection, customTotal: q.total },
+    }),
+    /Jämförelsepris/,
+  );
+  // Underlaget för validering av gamla länkar måste förbli oförändrat.
+  assert.doesNotMatch(
+    campaignText({ ...summary, includeLocationDates: false }),
+    /Endast stillbild|MP4, 7 sek|Jämförelsepris/,
+  );
 });
 
 test("Offert och bokningskopia har platsfakta, Portalen och valda företagsuppgifter utan internpris", () => {

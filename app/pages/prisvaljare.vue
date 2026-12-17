@@ -474,7 +474,13 @@ useHead({
                   class="flex flex-wrap items-center justify-between gap-3 rounded border border-white/25 p-4 text-sm"
                 >
                   <strong
-                    >Rikspaket · Alla Willys · {{ ids.length }} butiker</strong
+                    >Rikspaket ·
+                    {{
+                      editingStaff && options.publicWillys
+                        ? "Kundens Willys-urval"
+                        : "Alla Willys"
+                    }}
+                    · {{ ids.length }} butiker</strong
                   >
                   <button
                     type="button"
@@ -1169,17 +1175,27 @@ export default {
       if (!this.preview) return all;
       return all
         .filter((s) => !s.internal || this.preview.campaign.ids.includes(s.id))
-        .map(({ fromPrice, timeUnit, maxLoopAds, sellableSlots, ...s }) => ({
-          ...s,
-          maxSeconds: this.tv
-            ? Math.max(
-                s.publicMaxSeconds,
-                this.preview.campaign.ids.includes(s.id)
-                  ? this.preview.campaign.period.seconds
-                  : 0,
-              )
-            : s.maxSeconds,
-        }));
+        .map(
+          ({
+            fromPrice,
+            timeUnit,
+            maxLoopAds,
+            sellableSlots,
+            internal,
+            hasCommission,
+            ...s
+          }) => ({
+            ...s,
+            maxSeconds: this.tv
+              ? Math.max(
+                  s.publicMaxSeconds,
+                  this.preview.campaign.ids.includes(s.id)
+                    ? this.preview.campaign.period.seconds
+                    : 0,
+                )
+              : s.maxSeconds,
+          }),
+        );
     },
     showMaterialPrices() {
       return (
@@ -1696,13 +1712,14 @@ export default {
         const receipt = this.receipt || this.offerReceipt;
         const text = this.offerReceipt
           ? "Ursprunglig offert\n" + this.sharedOffer.document
-          : campaignText(
-              this.receipt?.summary || {
+          : campaignText({
+              ...(this.receipt?.summary || {
                 quote: this.quote,
                 selection: this.payload.selection,
                 stores: this.stores,
-              },
-            );
+              }),
+              clipboard: true,
+            });
         await navigator.clipboard.writeText(
           bookingText(
             text,
@@ -1996,6 +2013,7 @@ export default {
       }
       this.ids = ids;
       this.willys = willys;
+      if (!willys) delete this.options.publicWillys;
       if (this.tv)
         this.period.seconds = Math.min(
           this.maxSeconds,

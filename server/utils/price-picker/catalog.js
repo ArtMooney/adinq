@@ -116,6 +116,7 @@ export async function pickerCatalogue(db, identity) {
       ...(role !== "customer"
         ? {
             internal: !canAccess(s, "customer"),
+            hasCommission: !!s.hasCommission,
             publicMaxSeconds: maxFilmSeconds([s], "customer"),
             partner: isPartner(s),
             spotLength: s.spotLength,

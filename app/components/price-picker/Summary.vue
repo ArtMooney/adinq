@@ -31,6 +31,11 @@
             <span v-if="rowMap[store.id]?.total === null">
               · Enligt separat offert</span
             >
+            <span
+              v-if="quote && !loading && !error"
+              :class="{ 'hidden print:inline': !completed }"
+              >{{ locationDetails(store) }}</span
+            >
             <span v-if="rowMap[store.id]?.schedule">
               · {{ rowMap[store.id].schedule }} ·
               {{ rowMap[store.id].activeDays }} dagar</span
@@ -217,6 +222,7 @@ import {
   shareText,
 } from "#shared/price-picker/schedule.js";
 import { periodLength } from "~/utils/pricePicker.js";
+import { locationPeriod, screenFormat } from "#shared/price-picker/document.js";
 import { campaignReach } from "~/utils/pricePickerLocations.js";
 export default {
   props: {
@@ -233,6 +239,16 @@ export default {
   },
   emits: ["move", "extend"],
   methods: {
+    locationDetails(store) {
+      return [
+        !this.tv && store.resolution && store.resolution + " px",
+        !this.tv && screenFormat(store),
+        locationPeriod(store, this.selection),
+      ]
+        .filter(Boolean)
+        .map((text) => " · " + text)
+        .join("");
+    },
     shareRatio,
     shareText,
     dayCount: periodLength,

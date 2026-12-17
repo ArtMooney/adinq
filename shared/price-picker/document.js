@@ -35,10 +35,19 @@ function portalInstructions(s, stores, booking) {
     .join("\n");
 }
 
-function screenFormat(store) {
+export function screenFormat(store) {
   if (!store.supportsMotion) return "Endast stillbild";
   if (store.motionFormat) return store.motionFormat;
   return store.spotLength ? "MP4, " + store.spotLength + " sek" : "MP4";
+}
+
+// Valda datum och delperioder står redan i schemaraden. Rikspaketets
+// gemensamma datum skrivs en gång i stället för en gång per butik.
+export function locationPeriod(store, selection) {
+  const mode = selection.schedules?.[store.id]?.mode;
+  if (selection.willysDays || mode === "dates" || mode === "periods") return;
+  const { start, end } = rangeFor(store.mediaType, selection);
+  return start + " – " + end;
 }
 
 function specifications(store, selection) {
@@ -66,7 +75,7 @@ function specifications(store, selection) {
     minimum
       ? "minst " + minimum.toLocaleString("sv-SE") + " per skärm och dag"
       : null,
-    !tv && store.supportsMotion === false ? "Endast stillbild" : null,
+    !tv ? screenFormat(store) : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -100,7 +109,7 @@ function offerMediaLines(stores, quote) {
   ];
 }
 
-function offerComparison({ comparison, material }) {
+function offerComparison({ comparison, material }, includeAnnual = true) {
   if (comparison?.weekly == null && comparison?.monthly == null) return [];
   const units = ({ weekly, monthly, shortPeriod }) =>
     [
@@ -119,7 +128,8 @@ function offerComparison({ comparison, material }) {
         : "";
   return [
     "Jämförelsepris · " + units(comparison) + scope,
-    annual &&
+    includeAnnual &&
+      annual &&
       "Helår · " + units(annual) + " · " + offerPrice(annual.total) + "/år",
   ];
 }
@@ -133,6 +143,7 @@ export function campaignText({
   stores,
   detailed = false,
   booking = false,
+  clipboard = false,
   includeLocationDates = true,
 }) {
   const signedLabel = s.offerLabel;
@@ -154,11 +165,6 @@ export function campaignText({
     Object.values(s.schedules ?? {}).some((cfg) => cfg.mode === "periods");
   const screenLines = stores.map((store) => {
     const row = q.items?.find((i) => i.id === store.id);
-    const mode = s.schedules?.[store.id]?.mode;
-    const range =
-      mixedPeriods && mode !== "periods" && mode !== "dates"
-        ? rangeFor(store.mediaType, s)
-        : null;
     const share =
       store.mediaType === "storbild_led"
         ? shareText(shareRatio(store, s))
@@ -179,10 +185,10 @@ export function campaignText({
           ? "Storbild"
           : null,
       detailed ? specifications(store, s) : store.resolution,
-      booking && !tv ? screenFormat(store) : null,
+      (booking || clipboard) && !tv ? screenFormat(store) : null,
       row?.total === null ? "Enligt separat offert" : null,
       share,
-      range && range.start + " – " + range.end,
+      (mixedPeriods || detailed || clipboard) && locationPeriod(store, s),
       schedule,
     ]
       .filter(Boolean)
@@ -242,7 +248,9 @@ export function campaignText({
       : "Summa exkl. moms ") +
       price(q.total) +
       (!materials.length ? " (material tillkommer)" : ""),
-    ...(detailed && s.customTotal == null ? offerComparison(q) : []),
+    ...((detailed || clipboard) && s.customTotal == null
+      ? offerComparison(q, detailed)
+      : []),
     detailed || booking ? portalInstructions(s, stores, booking) : null,
   ]
     .filter(Boolean)

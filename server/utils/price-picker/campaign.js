@@ -90,6 +90,7 @@ export function campaign({ flow, ids, selection }, step, staff) {
   ];
   if (staff)
     fields.push(
+      "publicWillys",
       "campaignId",
       "discountPct",
       "discountKr",
