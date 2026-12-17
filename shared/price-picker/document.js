@@ -7,7 +7,7 @@ import {
 } from "#shared/price-picker/schedule.js";
 
 export const portalGuide = "https://qcard.adinq.se/?i=1668500035";
-function portalInstructions(s, stores) {
+function portalInstructions(s, stores, booking) {
   if (
     !s.materials?.some((m) => ["prod_portalen", "sb_portalen"].includes(m.id))
   )
@@ -21,6 +21,9 @@ function portalInstructions(s, stores) {
         s.seconds +
         " sekunder och röstönskemål till din kontakt på ADinQ."
       : "Följ upplösningen för varje skärm. Kontakta ADinQ om uppgiften saknas.",
+    tv &&
+      booking &&
+      "Ladda bara upp stillbilder i Portalen. Skicka eget ljud till ADinQ för anpassning av format och ljudnivå.",
     tv
       ? "Färdiga filmer med ljud kan lämnas separat och delar visningstiden med bilderna."
       : stores.some((x) => x.supportsMotion)
@@ -30,6 +33,12 @@ function portalInstructions(s, stores) {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+function screenFormat(store) {
+  if (!store.supportsMotion) return "Endast stillbild";
+  if (store.motionFormat) return store.motionFormat;
+  return store.spotLength ? "MP4, " + store.spotLength + " sek" : "MP4";
 }
 
 function specifications(store, selection) {
@@ -123,6 +132,7 @@ export function campaignText({
   selection: s,
   stores,
   detailed = false,
+  booking = false,
   includeLocationDates = true,
 }) {
   const signedLabel = s.offerLabel;
@@ -169,6 +179,7 @@ export function campaignText({
           ? "Storbild"
           : null,
       detailed ? specifications(store, s) : store.resolution,
+      booking && !tv ? screenFormat(store) : null,
       row?.total === null ? "Enligt separat offert" : null,
       share,
       range && range.start + " – " + range.end,
@@ -232,7 +243,7 @@ export function campaignText({
       price(q.total) +
       (!materials.length ? " (material tillkommer)" : ""),
     ...(detailed && s.customTotal == null ? offerComparison(q) : []),
-    detailed ? portalInstructions(s, stores) : null,
+    detailed || booking ? portalInstructions(s, stores, booking) : null,
   ]
     .filter(Boolean)
     .join("\n");

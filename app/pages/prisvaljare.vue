@@ -1016,10 +1016,11 @@ import {
 } from "#shared/price-picker/schedule.js";
 import {
   campaignEnd,
-  moveCampaignStart,
+  campaignSchedules,
   readyFilmCounts,
   removeSchedules,
   scheduleGrids,
+  shiftCampaignStart,
   startField,
 } from "~/utils/pricePicker.js";
 import { quickPackages } from "~/utils/pricePickerLocations.js";
@@ -1323,7 +1324,7 @@ export default {
         if (selection.campaignId) delete selection.discountLabel;
         // A nested date edit must invalidate any in-flight quote and saved draft.
         if (selection.schedules)
-          selection.schedules = JSON.parse(JSON.stringify(selection.schedules));
+          selection.schedules = campaignSchedules(this.stores, selection);
       }
       return {
         flow: this.flow,
@@ -1717,26 +1718,13 @@ export default {
       }
     },
     shiftStart(start) {
-      const first = this.quote.periods.map((p) => p.start).sort()[0];
-      const delta = epoch(start) - epoch(first);
-      const shift = (d) => dateAt(epoch(d) + delta);
-      const p = this.period;
-      if (p.indoorStart) p.indoorStart = shift(p.indoorStart);
-      if (p.byDate && p.ledEnd) p.ledEnd = shift(p.ledEnd);
-      if (this.willys && p.pick) {
-        const offset = p.pick === "weeks" ? Math.ceil(delta / 7) * 7 : delta;
-        const key = p.pick === "weeks" ? "weekDates" : "dates";
-        p[key] = p[key].map((d) => dateAt(epoch(d) + offset));
-        p.calendarStart = p[key][0];
-      } else moveCampaignStart(p, shift(p.start), this.willys);
-      for (const cfg of Object.values(this.options.schedules)) {
-        if (cfg.mode === "dates") cfg.dates = cfg.dates.map(shift);
-        if (cfg.mode === "periods")
-          cfg.periods = cfg.periods.map((r) => ({
-            start: shift(r.start),
-            end: shift(r.end),
-          }));
-      }
+      shiftCampaignStart(
+        this.period,
+        start,
+        this.stores,
+        this.options.schedules,
+        this.willys,
+      );
     },
     async openLink() {
       if (!this.catalog) return;

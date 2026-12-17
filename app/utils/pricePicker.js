@@ -41,10 +41,85 @@ export function readyFilmCounts(total, audio) {
 
 export function moveCampaignStart(period, start, willys) {
   if (!willys && !period.months && period.end) {
-    const days = periodLength(period);
+    // Formuläret har även en separat datumlista för Willys.
+    const days = periodLength({ start: period.start, end: period.end });
     period.end = campaignEnd(start, days);
   }
   period.start = start;
+}
+
+export function shiftCampaignStart(period, start, stores, schedules, willys) {
+  const offset = (date) => Math.max(0, epoch(start) - epoch(date));
+  const shift = (date, days) => dateAt(epoch(date) + days);
+  if (willys && period.pick) {
+    const weeks = period.pick === "weeks";
+    const key = weeks ? "weekDates" : "dates";
+    const days = offset(period[key][0]);
+    const delta = weeks ? Math.ceil(days / 7) * 7 : days;
+    period[key] = period[key].map((date) => shift(date, delta));
+    period.calendarStart = period[key][0];
+    return;
+  }
+
+  // Flytta bara de startfält som används. En bortvald LED-skylts datum
+  // kan finnas kvar i formuläret när bara inomhusskärmar visas.
+  const fields = new Map();
+  const periods = { start: [], indoorStart: [] };
+  for (const store of stores) {
+    const field =
+      store.mediaType === "golftv" && period.indoorStart
+        ? "indoorStart"
+        : "start";
+    const cfg = schedules[store.id];
+    if (cfg?.mode === "periods") {
+      periods[field].push(...cfg.periods);
+      continue;
+    }
+    const days = offset(period[field]);
+    if (!days) continue;
+    fields.set(field, days);
+    if (cfg?.mode === "dates")
+      cfg.dates = cfg.dates.map((date) => shift(date, days));
+  }
+  if (fields.has("indoorStart")) period.indoorStart = start;
+  if (fields.has("start")) {
+    if (period.byDate && period.ledEnd)
+      period.ledEnd = shift(period.ledEnd, fields.get("start"));
+    moveCampaignStart(period, start, willys);
+  }
+  // Egna delperioder kan ligga utanför grundperioden. Behåll avstånden
+  // mellan platser som har fördelats i följd.
+  for (const group of Object.values(periods)) {
+    const first = group.reduce(
+      (min, p) => (p.start < min ? p.start : min),
+      start,
+    );
+    if (first === start) continue;
+    const days = offset(first);
+    for (const p of group) {
+      p.start = shift(p.start, days);
+      p.end = shift(p.end, days);
+    }
+  }
+}
+
+// Filtrera kopian för kalkyl, kalender och utkast. Behåll formulärets val
+// medan användaren skriver t.ex. 12 veckor och fältet tillfälligt visar 1.
+export function campaignSchedules(stores, selection) {
+  const schedules = JSON.parse(JSON.stringify(selection.schedules));
+  for (const store of stores) {
+    const cfg = schedules[store.id];
+    if (cfg?.mode !== "dates") continue;
+    let range;
+    try {
+      range = rangeFor(store.mediaType, selection);
+    } catch {
+      // Start eller slut är inte färdigifyllt.
+      continue;
+    }
+    cfg.dates = cfg.dates.filter((d) => d >= range.start && d <= range.end);
+  }
+  return schedules;
 }
 
 export function nextStorePeriod(mediaType, lastEnd) {

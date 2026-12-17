@@ -23,7 +23,7 @@ import {
 import { validLeadTime } from "~~/server/utils/price-picker/periods";
 import { reserveRequest } from "~~/server/utils/price-picker/booking";
 import { campaignText } from "#shared/price-picker/document.js";
-import { isPartner } from "#shared/price-picker/schedule.js";
+import { isPartner, rangeFor } from "#shared/price-picker/schedule.js";
 import { pickerHash } from "~~/server/utils/price-picker/hash";
 
 export default defineEventHandler(async (event) => {
@@ -218,15 +218,24 @@ export default defineEventHandler(async (event) => {
         statusCode: 503,
         message: "Förfrågningar till Power Pictures är avstängda i CMS.",
       });
-    const lines = places.map((s) =>
-      [s.name, s.city, quote.items.find((i) => i.id === s.id)?.schedule]
+    // Kampanjens ytterdatum kan höra till helt andra butiker.
+    const { start, end } = rangeFor("butikstv", selection);
+    const lines = places.map((s) => {
+      const mode = selection.schedules?.[s.id]?.mode;
+      const range =
+        mode === "periods" || mode === "dates" ? null : start + " – " + end;
+      return [
+        s.name,
+        s.city,
+        range,
+        quote.items.find((i) => i.id === s.id)?.schedule,
+      ]
         .filter(Boolean)
-        .join(" · "),
-    );
-    const period = quote.periods[0];
+        .join(" · ");
+    });
     await reserve(
       identity.email,
-      await pickerHash(JSON.stringify([lines, period, selection.seconds])),
+      await pickerHash(JSON.stringify([lines, selection.seconds])),
     );
     await requireDelivery(
       config,
@@ -236,7 +245,6 @@ export default defineEventHandler(async (event) => {
         "Hej!",
         "Kan ni bekräfta tillgänglighet för följande platser?",
         ...lines,
-        period.start + " – " + period.end,
         selection.seconds + " sekunder",
         "Återkom gärna till " +
           [identity.name, identity.email, identity.phone]

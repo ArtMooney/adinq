@@ -1015,6 +1015,40 @@ test("Power Pictures kräver en giltig CMS-adress och får bara sina egna platse
   await assert.rejects(call(body, { cookie }, campaign), { statusCode: 503 });
   assert.equal(messages.length, before + 1);
 });
+test("Power Pictures får endast respektive partnerbutiks egna datum", async (t) => {
+  const { call, code, sql, messages } = setup(t);
+  sql.exec(`
+    UPDATE price_picker_settings SET partner_email='partner@example.invalid';
+    UPDATE price_picker_locations SET name='PP - Partner' WHERE id='b';
+  `);
+  const { cookie } = await call(login(await code()));
+  const march = {
+    mode: "periods",
+    periods: [{ start: "2090-03-01", end: "2090-03-31" }],
+  };
+  for (const [schedules, expected, excluded] of [
+    [{ a: march }, /2090-01-01 – 2090-01-31/, /2090-03/],
+    [{ b: march }, /2090-03-01 – 2090-03-31/, /2090-01/],
+    [
+      { a: march, b: { mode: "dates", dates: ["2090-01-05", "2090-01-12"] } },
+      /2090-01-05, 2090-01-12/,
+      /2090-03|2090-01-31/,
+    ],
+  ]) {
+    const body = {
+      action: "partner",
+      flow: "butikstv",
+      ids: ["a", "b"],
+      selection: { months: 1, start: "2090-01-01", seconds: 10, schedules },
+    };
+    const { data } = await call(body, { cookie }, quote);
+    await call({ ...body, expectedTotal: data.total }, { cookie }, campaign);
+    const text = messages.at(-1).get("text");
+    assert.match(text, /PP - Partner/);
+    assert.match(text, expected);
+    assert.doesNotMatch(text, excluded);
+  }
+});
 test("En avaktiverad säljares offert kan inte öppnas eller användas för en beställning", async (t) => {
   const { call, sql, code, messages } = setup(t);
   const { cookie } = await call(login(await code()));

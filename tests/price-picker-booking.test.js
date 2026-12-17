@@ -4,6 +4,7 @@ import test from "node:test";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { sendBooking } from "../server/utils/price-picker/booking.js";
 import { campaignPeriods } from "../server/utils/price-picker/periods.js";
+import { campaignText, portalGuide } from "../shared/price-picker/document.js";
 
 function setup(t) {
   const db = drizzle(":memory:");
@@ -105,6 +106,7 @@ test("En samtidig förfrågan levereras en gång och kundkvittot visar kampanj u
   assert.equal(messages[1].get("h:Reply-To"), request.config.emailTo);
   assert.ok(messages[1].get("text").includes(reference));
   assert.match(messages[1].get("text"), /2 × Paket/);
+  assert.doesNotMatch(messages[1].get("text"), /Så fungerar Portalen/);
   assert.match(messages[1].get("text"), /17 kr/);
   assert.doesNotMatch(
     messages[1].get("text"),
@@ -170,6 +172,69 @@ test("Bokningsmejl och kvitto anger rätt grundperiod mellan andra skyltars delp
         /Arena .*2030-01-01 – 2030-01-28, 2030-04-01 – 2030-04-28/,
       );
     }
+  }
+});
+
+test("Portalens instruktioner för Butiks-TV följer med både bokning och kvitto", async (t) => {
+  const { request, messages } = setup(t);
+  request.selection.materials = [{ id: "prod_portalen", count: 1 }];
+  request.quote.materialOptions = [{ id: "prod_portalen", name: "Portalen" }];
+  await sendBooking(request);
+  assert.equal(messages.length, 2);
+  for (const mail of messages) {
+    const text = mail.get("text");
+    assert.match(text, /JPG eller PNG/);
+    assert.match(text, /1920 × 1080/);
+    assert.match(text, /speakerinspelning.*manus för 5 sekunder/);
+    assert.match(text, /Skicka eget ljud till ADinQ/);
+    assert.ok(text.includes(portalGuide));
+  }
+  assert.doesNotMatch(campaignText(request), /Så fungerar Portalen/);
+});
+
+test("Storbildsmejl anger rätt materialformat per skärm även utan Portalen", async (t) => {
+  for (const id of ["sb_portalen", "sb_ready"]) {
+    const { request, messages } = setup(t);
+    request.identity = { role: "sales", email: "seller@example.invalid" };
+    request.stores = [
+      {
+        id: "a",
+        mediaType: "storbild_led",
+        name: "Svista",
+        resolution: "640x320",
+        supportsMotion: false,
+      },
+      {
+        id: "b",
+        mediaType: "storbild_led",
+        name: "Arena",
+        resolution: "512x384",
+        supportsMotion: true,
+        motionFormat: "mp4, 7 sek",
+      },
+    ];
+    request.selection = {
+      start: "2030-01-01",
+      weeks: 4,
+      materials: [{ id, count: 1 }],
+    };
+    request.periods = campaignPeriods(request.stores, request.selection);
+    request.quote.materialOptions = [{ id, name: "Material" }];
+    await sendBooking(request);
+    assert.equal(messages.length, 3);
+    for (const mail of messages) {
+      const text = mail.get("text");
+      assert.match(text, /Svista .*640x320.*Endast stillbild/);
+      assert.match(text, /Arena .*512x384.*mp4, 7 sek/);
+      assert.equal(text.includes("MP4 utan ljud"), id === "sb_portalen");
+      assert.equal(text.includes(portalGuide), id === "sb_portalen");
+      assert.doesNotMatch(text, /speakerinspelning/);
+    }
+    // Samma jämförelsetext ska fungera för redan utfärdade offertlänkar.
+    assert.doesNotMatch(
+      campaignText({ ...request, includeLocationDates: false }),
+      /Endast stillbild|mp4, 7 sek|Så fungerar Portalen/,
+    );
   }
 });
 

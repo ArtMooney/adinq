@@ -94,7 +94,7 @@ export async function reserveRequest(db, secret, ip, orgNr, total, limit = 3) {
   return reference;
 }
 
-function requestText(contact, request) {
+function requestText(contact, request, summary) {
   const { stores, quote, identity, binding } = request;
   return [
     binding
@@ -112,7 +112,7 @@ function requestText(contact, request) {
       ? "Kort ledtid. Bekräfta produktionsstart med kunden."
       : null,
     "",
-    campaignText(request),
+    summary,
     ...stores.map((s) =>
       [s.id, s.name, quote.items?.find((i) => i.id === s.id)?.total]
         .filter((x) => x != null)
@@ -147,7 +147,8 @@ export async function sendBooking(request) {
         request.contact.termsVersion === termsVersion,
       "Bekräfta villkoren och din behörighet.",
     );
-  const message = requestText(contact, request);
+  const summary = campaignText({ ...request, booking: true });
+  const message = requestText(contact, request, summary);
   const reference = await reserveRequest(
     db,
     cmsSessionPassword,
@@ -200,7 +201,7 @@ export async function sendBooking(request) {
         : []),
       request.offerRef ? "Offert " + request.offerRef : "",
       "",
-      campaignText(request),
+      summary,
       "Betalningsintervall · " + contact.payment,
       ...(binding
         ? ["", "ADinQ:s allmänna villkor · " + termsVersion, termsText]

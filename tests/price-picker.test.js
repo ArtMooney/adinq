@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   calendarWeeks,
   campaignEnd,
+  campaignSchedules,
   distributeSchedules,
   moveCampaignStart,
   nextStorePeriod,
@@ -11,6 +12,7 @@ import {
   readyFilmCounts,
   removeSchedules,
   scheduleGrids,
+  shiftCampaignStart,
   startField,
 } from "../app/utils/pricePicker.js";
 import {
@@ -219,7 +221,12 @@ test("Rikspaket och flytt av egna datum behåller antalet kalenderdagar", () => 
   assert.equal(campaignEnd("2028-01-01", 366), "2028-12-31");
   assert.equal(campaignEnd("", 7), "");
   assert.equal(campaignEnd("2027-01-01", 0), "");
-  const period = { start: "2026-12-31", end: "2027-01-21", months: 0 };
+  const period = {
+    start: "2026-12-31",
+    end: "2027-01-21",
+    months: 0,
+    dates: [],
+  };
   moveCampaignStart(period, "2027-01-14", false);
   assert.equal(period.start, "2027-01-14");
   assert.equal(period.end, "2027-02-04");
@@ -230,6 +237,121 @@ test("Rikspaket och flytt av egna datum behåller antalet kalenderdagar", () => 
   period.months = 1;
   moveCampaignStart(period, "2027-02-10", false);
   assert.equal(period.end, "2027-04-16");
+});
+
+test("Flytta startdatum behåller Butiks-TV:s längd oberoende av Willys-kalendern", () => {
+  const period = {
+    start: "2027-01-01",
+    end: "2027-01-21",
+    months: 0,
+    dates: ["2027-01-04"],
+  };
+  shiftCampaignStart(period, "2027-01-08", [tv], {}, false);
+  assert.equal(period.start, "2027-01-08");
+  assert.equal(period.end, "2027-01-28");
+  assert.deepEqual(period.dates, ["2027-01-04"]);
+  const willys = {
+    pick: "weeks",
+    weekDates: Array.from({ length: 7 }, (_, i) =>
+      campaignEnd("2027-01-04", i + 1),
+    ),
+  };
+  shiftCampaignStart(willys, "2027-01-08", [tv], {}, true);
+  assert.equal(willys.calendarStart, "2027-01-11");
+  assert.equal(willys.weekDates.at(-1), "2027-01-17");
+});
+
+test("LED och inomhus flyttas var för sig med tillhörande visningsdagar", () => {
+  const indoor = { id: "g", mediaType: "golftv" };
+  const period = {
+    start: "2027-01-01",
+    byDate: true,
+    ledEnd: "2027-01-21",
+    indoorStart: "2027-03-01",
+    months: 1,
+  };
+  const schedules = {
+    b: { mode: "dates", dates: ["2027-01-05"] },
+    g: { mode: "dates", dates: ["2027-03-03"] },
+  };
+  shiftCampaignStart(period, "2027-01-08", [led, indoor], schedules, false);
+  assert.equal(period.start, "2027-01-08");
+  assert.equal(period.ledEnd, "2027-01-28");
+  assert.deepEqual(schedules.b.dates, ["2027-01-12"]);
+  assert.equal(period.indoorStart, "2027-03-01");
+  assert.deepEqual(schedules.g.dates, ["2027-03-03"]);
+
+  period.indoorStart = "2027-01-01";
+  schedules.g.dates = ["2027-01-03"];
+  shiftCampaignStart(period, "2027-01-06", [led, indoor], schedules, false);
+  assert.equal(period.start, "2027-01-08");
+  assert.equal(period.ledEnd, "2027-01-28");
+  assert.equal(period.indoorStart, "2027-01-06");
+  assert.deepEqual(schedules.g.dates, ["2027-01-08"]);
+  shiftCampaignStart(period, "2027-01-12", [indoor], schedules, false);
+  assert.equal(period.indoorStart, "2027-01-12");
+  assert.equal(period.start, "2027-01-08");
+});
+
+test("Egna delperioder i följd flyttas tillsammans utan att ändra en separat inomhusperiod", () => {
+  const stores = [led, { ...led, id: "c" }, { id: "g", mediaType: "golftv" }];
+  const period = {
+    start: "2027-01-01",
+    indoorStart: "2027-03-01",
+    weeks: 2,
+    months: 1,
+  };
+  const schedules = {
+    ...distributeSchedules(stores.slice(0, 2), period, "periods"),
+    g: {
+      mode: "periods",
+      periods: [{ start: "2027-03-01", end: "2027-03-31" }],
+    },
+  };
+  shiftCampaignStart(period, "2027-01-08", stores, schedules, false);
+  assert.deepEqual(schedules.b.periods, [
+    { start: "2027-01-08", end: "2027-01-14" },
+  ]);
+  assert.deepEqual(schedules.c.periods, [
+    { start: "2027-01-15", end: "2027-01-21" },
+  ]);
+  assert.deepEqual(schedules.g.periods, [
+    { start: "2027-03-01", end: "2027-03-31" },
+  ]);
+});
+
+test("Förkortad kampanj räknar bara synliga datum och behåller egna delperioder", () => {
+  const selection = {
+    start: "2027-01-01",
+    weeks: 2,
+    schedules: {
+      b: { mode: "dates", dates: ["2027-01-04", "2027-01-25"] },
+      c: {
+        mode: "periods",
+        periods: [{ start: "2027-03-01", end: "2027-03-07" }],
+      },
+    },
+  };
+  const stores = [led, { ...led, id: "c" }];
+  const schedules = campaignSchedules(stores, selection);
+  assert.deepEqual(schedules.b.dates, ["2027-01-04"]);
+  assert.deepEqual(schedules.c, selection.schedules.c);
+  const result = quote(stores, { ...selection, schedules }, "sales");
+  assert.equal(result.items.find((i) => i.id === "b").activeDays, 1);
+  // Servern avvisar fortfarande datum utanför perioden.
+  assert.throws(() => quote(stores, selection, "sales"), /ryms i perioden/);
+  selection.weeks = 4;
+  assert.deepEqual(
+    campaignSchedules(stores, selection).b.dates,
+    selection.schedules.b.dates,
+  );
+  selection.start = "2027-02-01";
+  const empty = campaignSchedules(stores, selection);
+  assert.deepEqual(empty.b.dates, []);
+  assert.throws(
+    () => quote(stores, { ...selection, schedules: empty }, "sales"),
+    /minst en aktiv dag/,
+  );
 });
 
 test("Butiks-TV räknar påslag och prisjustering före rangordning och mängdrabatt", () => {

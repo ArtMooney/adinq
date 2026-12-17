@@ -139,7 +139,8 @@
             </div>
             <PricePickerCalendar
               v-else-if="cfg?.mode === 'dates'"
-              v-model="cfg.dates"
+              :model-value="selection.schedules[store.id].dates"
+              @update:model-value="cfg.dates = $event"
               v-bind="ranges[store.id]"
             />
             <div v-else-if="cfg?.mode === 'periods'" class="space-y-3">
@@ -301,7 +302,7 @@ export default {
       this.error = "";
       try {
         const range = this.ranges[store.id];
-        const plan = activePlan(range, this.schedules[store.id]);
+        const plan = activePlan(range, this.selection.schedules?.[store.id]);
         this.preview = {
           ...range,
           name: store.name,
@@ -317,7 +318,8 @@ export default {
     },
     description(id) {
       try {
-        return activePlan(this.ranges[id], this.schedules[id]).label;
+        return activePlan(this.ranges[id], this.selection.schedules?.[id])
+          .label;
       } catch {
         return "Kontrollera valda datum";
       }
