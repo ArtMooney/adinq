@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-3 text-sm">
+  <div v-if="units.length || (tip && editable)" class="space-y-3 text-sm">
     <div
       v-if="tip && editable"
       class="space-y-1 rounded bg-emerald-950 p-3 text-emerald-100 print:hidden"
@@ -19,7 +19,7 @@
         Förläng rikspaketet till {{ tip.days / 7 }} veckor
       </button>
     </div>
-    <div class="space-y-1">
+    <div v-if="units.length" class="space-y-1">
       <p class="text-xs text-neutral-300 print:text-black">
         {{
           units.length === 2
@@ -48,7 +48,7 @@
       class="space-y-1 border-l-2 border-neutral-500 pl-3 print:hidden"
     >
       <p class="flex flex-wrap justify-between gap-x-2">
-        <span>Helår{{ days ? " (365 dagar)" : "" }}</span>
+        <span>Helår</span>
         <span class="tabular-nums">{{ money(comparison.annual.total) }}</span>
       </p>
       <div v-for="unit in units" :key="unit.key" class="text-xs">
@@ -66,7 +66,7 @@
       <button
         v-if="editable"
         class="px-0 py-1 underline"
-        @click="$emit('extend', days ? 365 : null)"
+        @click="$emit('extend', null)"
       >
         Välj helår
       </button>

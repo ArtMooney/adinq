@@ -1,3 +1,11 @@
+import {
+  activePlan,
+  maxCampaignDays,
+  mergeIntervals,
+  rangeFor,
+  epoch,
+  dateAt,
+} from "#shared/price-picker/schedule.js";
 const day = 86_400_000;
 function iso(date) {
   if (!Number.isFinite(date.getTime()) || date.getUTCFullYear() > 9999) {
@@ -34,50 +42,72 @@ function parseDate(value) {
 
 export function periodDays(start, end) {
   const days = (parseDate(end) - parseDate(start)) / day + 1;
-  if (days < 1 || days > 366) {
-    throw new RangeError("Välj en sammanhängande period på högst 366 dagar.");
+  if (days < 1 || days > maxCampaignDays) {
+    throw new RangeError(
+      `Välj en sammanhängande period på högst ${maxCampaignDays} dagar.`,
+    );
   }
   return days;
 }
 
-export function campaignPeriods(
-  stores,
-  { start, end, months, weeks, willysDays },
-) {
+export function campaignPeriods(stores, s) {
   const tv = stores[0].mediaType === "butikstv";
-  if (tv && end) {
-    periodDays(start, end);
-    return [{ label: "Butiks-TV", start, end }];
-  }
-  const from = parseDate(start);
   const periods = [];
-  function add(label, days) {
-    let last;
-    if (days) last = new Date(from + (days - 1) * day);
-    else {
-      last = new Date(from);
-      // Dagen före motsvarande datum, högst månadens sista dag.
-      const target = last.getUTCDate() - 1;
-      last.setUTCMonth(last.getUTCMonth() + months + 1, 0);
-      last.setUTCDate(Math.min(target, last.getUTCDate()));
-    }
-    periods.push({ label, start, end: iso(last) });
-  }
-  if (tv) {
-    add(willysDays ? "Willys rikspaket" : "Butiks-TV", willysDays);
-  } else {
-    if (stores.some((s) => s.mediaType !== "golftv"))
-      add("Storbild", weeks * 7);
-    if (stores.some((s) => s.mediaType === "golftv")) add("Inomhusskärm", 0);
+  for (const [type, label] of tv
+    ? [["butikstv", s.willysDays ? "Willys rikspaket" : "Butiks-TV"]]
+    : [
+        ["storbild_led", "Storbild"],
+        ["golftv", "Inomhusskärm"],
+      ]) {
+    const group = stores.filter(
+      (x) =>
+        x.mediaType === type ||
+        (type === "storbild_led" && x.mediaType === "storbild_offert"),
+    );
+    if (!group.length) continue;
+    const range = rangeFor(type, s);
+    const spans = group.map((x) =>
+      s.schedules?.[x.id]?.mode === "periods"
+        ? activePlan(range, s.schedules[x.id]).intervals
+        : [[epoch(range.start), epoch(range.end)]],
+    );
+    // Count each calendar day once across overlapping bookings, excluding gaps.
+    const union = mergeIntervals(spans.flat());
+    const start = dateAt(union[0][0]);
+    const end = dateAt(union.at(-1)[1]);
+    if (periodDays(start, end) > 366 && !tv)
+      throw new RangeError("Välj högst 366 dagar för storbild.");
+    periods.push({
+      label,
+      start,
+      end,
+      ...(union.length > 1
+        ? { activeDays: union.reduce((n, [a, b]) => n + b - a + 1, 0) }
+        : {}),
+      ...(group.every((x) => x.mediaType === "storbild_offert")
+        ? { offerOnly: true }
+        : {}),
+      ...(s.willysDates ? { dates: s.willysDates } : {}),
+    });
   }
   return periods;
 }
 
+export function validLeadTime(quote) {
+  return quote.periods.every((p) => p.start >= quote.minimumStart);
+}
 export function paymentChoices(periods) {
-  const days = Math.max(...periods.map((p) => periodDays(p.start, p.end)));
+  if (periods.length && periods.every((p) => p.offerOnly))
+    return ["Förskott", "Månadsvis", "Kvartalsvis", "Halvårsvis", "Årsvis"];
+  const days = Math.max(
+    ...periods.map(
+      (p) => p.dates?.length ?? p.activeDays ?? periodDays(p.start, p.end),
+    ),
+  );
   const options = ["Förskott"];
   if (days > 35) options.push("Månadsvis");
   if (days >= 84) options.push("Kvartalsvis");
   if (days >= 175) options.push("Halvårsvis");
+  if (days > 370) options.push("Årsvis");
   return options;
 }

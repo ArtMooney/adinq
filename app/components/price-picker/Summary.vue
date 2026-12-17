@@ -7,7 +7,9 @@
     <p v-if="!completed" class="hidden text-lg font-bold print:block">
       ADinQ · Prisförslag
     </p>
-    <h2 class="h4 mb-0 font-semibold">Din kampanj</h2>
+    <h2 class="h4 mb-0 font-semibold">
+      {{ selection.offerLabel || "Din kampanj" }}
+    </h2>
     <p v-if="!stores.length" class="text-neutral-300">
       Välj minst en plats för att se priset.
     </p>
@@ -26,6 +28,24 @@
             class="break-inside-avoid"
           >
             {{ store.name }}
+            <span v-if="rowMap[store.id]?.total === null">
+              · Enligt separat offert</span
+            >
+            <span v-if="rowMap[store.id]?.schedule">
+              · {{ rowMap[store.id].schedule }} ·
+              {{ rowMap[store.id].activeDays }} dagar</span
+            >
+            <span
+              v-if="
+                store.mediaType === 'storbild_led' &&
+                Object.keys(selection.shares || {}).length
+              "
+            >
+              · {{ shareText(shareRatio(store, selection)) }}</span
+            >
+            <span v-if="selection.signPercent?.[store.id]">
+              · {{ selection.signPercent[store.id] }} % visningsandel</span
+            >
             <span v-if="completed">
               · {{ store.city }} · {{ store.screens }}
               {{
@@ -69,18 +89,31 @@
             {{ period.label
             }}<span v-if="tv">
               · {{ selection.seconds.toLocaleString("sv-SE") }} s</span
-            ><span v-else-if="selection.halfSov && period.label === 'Storbild'">
+            ><span
+              v-else-if="
+                selection.halfSov &&
+                !Object.keys(selection.shares || {}).length &&
+                period.label === 'Storbild'
+              "
+            >
               · Halv visningsandel</span
             >
           </p>
           <p class="mt-1 text-neutral-300 print:text-black">
             {{ period.start }} – {{ period.end }}
-            <span v-if="completed">
+            <span v-if="completed || period.activeDays">
               · {{ dayCount(period) }}
               {{ dayCount(period) === 1 ? "dag" : "dagar" }}</span
             >
           </p>
+          <p v-if="period.dates" class="mt-1 text-xs">
+            {{ period.dates.join(", ") }}
+          </p>
         </div>
+        <PricePickerWeekGrid
+          v-if="completed || !editable || preview"
+          :rows="schedule"
+        />
         <div class="space-y-2 border-y border-white/20 py-4">
           <p
             v-for="row in lines"
@@ -110,16 +143,29 @@
           </p>
         </div>
         <div aria-live="polite">
-          <p class="text-neutral-300 print:text-black">Totalt exkl. moms</p>
+          <p
+            v-if="quote.total || !quote.quoteCount"
+            class="text-neutral-300 print:text-black"
+          >
+            {{ quote.quoteCount ? "Delsumma" : "Totalt" }} exkl. moms
+          </p>
           <strong class="mt-1 block text-3xl tabular-nums">{{
-            money(quote.total)
+            !quote.total && quote.quoteCount
+              ? "Enligt separat offert"
+              : money(quote.total)
           }}</strong>
-          <p v-if="quote.quoteCount" class="mt-2 text-amber-300 print:hidden">
-            Ange ett offertpris i adminverktygen för
-            {{ quote.quoteCount }} återstående platser.
+          <p
+            v-if="quote.quoteCount"
+            class="mt-2 text-amber-300 print:text-black"
+          >
+            {{ quote.quoteCount }}
+            {{
+              quote.quoteCount === 1 ? "plats tillkommer" : "platser tillkommer"
+            }}
+            enligt separat offert. Förfrågan är inte bindande.
           </p>
           <p
-            v-else-if="!chosen.length"
+            v-if="!chosen.length"
             class="mt-2 text-xs text-neutral-300 print:text-black"
           >
             Kostnad för material tillkommer.
@@ -137,10 +183,24 @@
           @extend="$emit('extend', $event)"
         />
         <div
-          v-if="selection.start < quote.earliest"
+          v-if="quote.shortLead && !completed"
           class="space-y-1 text-amber-300 print:hidden"
         >
-          <p>Tidigaste start med dina val är {{ quote.earliest }}.</p>
+          <p
+            v-if="quote.periods.some((p) => p.start < quote.minimumStart)"
+            role="alert"
+          >
+            Tidigaste möjliga start är {{ quote.minimumStart }}. Välj ett senare
+            datum.
+          </p>
+          <p v-else role="status">
+            Kort ledtid för produktion. Du kan gå vidare, men vi behöver
+            bekräfta att materialet hinner bli klart.
+          </p>
+          <p>Rekommenderad start är {{ quote.earliest }}.</p>
+          <a class="block underline" href="tel:0337222400"
+            >Ring oss på 033-722 24 00</a
+          >
           <button class="p-0 underline" @click="$emit('move', quote.earliest)">
             Flytta startdatum
           </button>
@@ -151,9 +211,16 @@
   </aside>
 </template>
 <script>
+import {
+  scheduleRows,
+  shareRatio,
+  shareText,
+} from "#shared/price-picker/schedule.js";
+import { periodLength } from "~/utils/pricePicker.js";
 import { campaignReach } from "~/utils/pricePickerLocations.js";
 export default {
   props: {
+    preview: Boolean,
     completed: Boolean,
     editable: Boolean,
     quote: Object,
@@ -166,11 +233,9 @@ export default {
   },
   emits: ["move", "extend"],
   methods: {
-    dayCount(period) {
-      return (
-        (Date.parse(period.end) - Date.parse(period.start)) / 86_400_000 + 1
-      );
-    },
+    shareRatio,
+    shareText,
+    dayCount: periodLength,
     print() {
       const list = this.$refs.locations;
       const open = list.open;
@@ -180,8 +245,20 @@ export default {
     },
   },
   computed: {
+    schedule() {
+      return scheduleRows(this.stores, this.selection);
+    },
+    rowMap() {
+      return Object.fromEntries(
+        (this.quote?.items || []).map((r) => [r.id, r]),
+      );
+    },
     reach() {
-      return campaignReach(this.stores, this.selection.halfSov);
+      return campaignReach(
+        this.stores,
+        this.selection.halfSov,
+        this.selection.shares,
+      );
     },
     screenCount() {
       return this.stores.reduce((sum, s) => sum + s.screens, 0);
@@ -193,6 +270,7 @@ export default {
       });
     },
     lines() {
+      if (this.preview && this.selection.customTotal != null) return [];
       const q = this.quote;
       const lines = [
         { label: "Butiks-TV", value: q.butikstv },
@@ -204,7 +282,9 @@ export default {
       if (difference)
         lines.push({
           label:
-            this.selection.customTotal != null ? "Prisjustering" : "Rabatt",
+            this.selection.customTotal != null
+              ? "Prisjustering"
+              : this.selection.discountLabel || "Rabatt",
           value: difference,
         });
       return lines.filter((row) => row.value);

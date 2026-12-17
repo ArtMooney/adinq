@@ -1,3 +1,4 @@
+import { dailyViews } from "#shared/price-picker/schedule.js";
 import { distanceKm, hasPosition } from "./occupancy.js";
 
 export function cityDistances(stores, city) {
@@ -68,17 +69,14 @@ export function quickPackages(stores, flow, staff) {
     .filter((group) => group.ids.length);
 }
 
-export function dailyViews(store, halfSov) {
-  return halfSov && store.mediaType === "storbild_led"
-    ? Math.round(store.totalViewsPerDay / 2)
-    : store.totalViewsPerDay;
-}
-
-export function campaignReach(stores, halfSov) {
+export function campaignReach(stores, halfSov, shares) {
   const weekly = stores.reduce((sum, s) => sum + (s.footfall || 0), 0);
   return {
     monthly: Math.round(weekly * 4.33),
     missing: stores.filter((s) => !s.footfall).length,
-    views: stores.reduce((sum, s) => sum + (dailyViews(s, halfSov) || 0), 0),
+    views: stores.reduce(
+      (sum, s) => sum + dailyViews(s, { halfSov, shares }),
+      0,
+    ),
   };
 }

@@ -17,6 +17,7 @@ const hintId = useId();
         :id="hintId"
         role="tooltip"
         :style="position"
+        :class="{ '-translate-y-full': above }"
         class="pointer-events-none fixed z-50 w-max max-w-[min(18rem,calc(100vw-2rem))] rounded-md border border-white/20 bg-neutral-950 px-3 py-2 text-xs leading-relaxed text-white shadow-lg print:hidden"
       >
         {{ text }}
@@ -28,7 +29,7 @@ const hintId = useId();
 <script>
 export default {
   props: { text: { type: String, required: true } },
-  data: () => ({ position: null }),
+  data: () => ({ position: null, above: false }),
   beforeUnmount() {
     if (this.position) this.hide();
   },
@@ -36,11 +37,10 @@ export default {
     show(event) {
       if (this.position) return;
       const rect = event.currentTarget.getBoundingClientRect();
-      const above = rect.top >= 120;
+      this.above = rect.top >= 120;
       this.position = {
         right: `clamp(1rem, 100vw - ${rect.right}px, 100vw - 19rem)`,
-        top: `${above ? rect.top - 6 : rect.bottom + 6}px`,
-        transform: above ? "translateY(-100%)" : undefined,
+        top: `${this.above ? rect.top - 6 : rect.bottom + 6}px`,
       };
       window.addEventListener("scroll", this.hide, true);
       window.addEventListener("resize", this.hide);

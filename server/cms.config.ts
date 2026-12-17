@@ -119,6 +119,16 @@ export const fieldsConfig = {
     ]),
     butikstvImage: pickerImage("Startbild för Butiks-TV (tomt = standardbild)"),
     storbildImage: pickerImage("Startbild för Storbild (tomt = standardbild)"),
+    bookingMode: pickerSelect("Bokningsläge", [
+      "Icke bindande förfrågan",
+      "Bindande beställning",
+    ]),
+    partnerEmail: {
+      type: "email",
+      label: "E-post för förfrågningar till Power Pictures (tomt = avstängt)",
+      required: false,
+      hidden: false,
+    },
   },
   price_picker_images: {
     ...pickerFields,

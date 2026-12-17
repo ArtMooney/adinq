@@ -49,9 +49,13 @@
             <p class="text-xs text-neutral-300">
               {{ row.loop }} s slinga ·
               <span
-                :class="{ 'text-amber-200': row.days < occupancy.period.days }"
+                :class="{
+                  'text-amber-200':
+                    row.days < (row.activeDays ?? occupancy.period.days),
+                }"
               >
-                Data för {{ row.days }} av {{ occupancy.period.days }} dagar
+                Data för {{ row.days }} av
+                {{ row.activeDays ?? occupancy.period.days }} dagar
               </span>
             </p>
           </template>

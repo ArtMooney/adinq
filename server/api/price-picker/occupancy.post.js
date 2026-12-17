@@ -70,6 +70,11 @@ export default defineEventHandler(async (event) => {
   if (ids && ids.length !== stores.length)
     throw createError({ statusCode: 400 });
   if (!snapshot) throw createError({ statusCode: 503 });
-  const rows = await readOccupancy(db, stores, period, selection, role);
-  return { updatedAt: snapshot.updatedAt, period, rows };
+  try {
+    const rows = await readOccupancy(db, stores, period, selection, role);
+    return { updatedAt: snapshot.updatedAt, period, rows };
+  } catch (error) {
+    if (error instanceof RangeError) throw createError({ statusCode: 400 });
+    throw error;
+  }
 });

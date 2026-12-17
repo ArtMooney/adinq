@@ -14,31 +14,14 @@
       </p>
       <p>
         En speakerinspelning ingår. Skicka manus för
-        {{ seconds.toLocaleString("sv-SE") }} sekunder och önskemål om röst till
-        <a class="underline" href="mailto:produktion@adinq.se"
-          >produktion@adinq.se</a
-        >. Skicka även eget ljud dit för anpassning.
+        {{ seconds.toLocaleString("sv-SE") }} sekunder och önskemål om röst via
+        formuläret för produktion. Lägg till en länk om du har eget ljud.
       </p>
       <p>
         Färdiga filmer med ljud kan skickas in separat. De delar visningstiden
         med dina bilder.
       </p>
-      <div class="flex flex-wrap gap-3">
-        <a
-          href="https://qcard.adinq.se/?i=1795387002"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="underline"
-          >Vad är Portalen? (1 min)</a
-        >
-        <a
-          href="https://qcard.adinq.se/?i=1668500035"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="underline"
-          >Användarguide (4 min)</a
-        >
-      </div>
+      <PricePickerPortalFilms v-if="!hideFilms" />
     </template>
     <template v-else>
       <p>Använd JPG eller PNG i exakt upplösning för varje skärm.</p>
@@ -69,6 +52,6 @@
 
 <script>
 export default {
-  props: { tv: Boolean, seconds: Number, stores: Array },
+  props: { hideFilms: Boolean, tv: Boolean, seconds: Number, stores: Array },
 };
 </script>

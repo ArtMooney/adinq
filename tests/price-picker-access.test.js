@@ -1,3 +1,4 @@
+import { termsVersion } from "../shared/price-picker/terms.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { ServerResponse } from "node:http";
@@ -29,6 +30,8 @@ const config = {
   userName: "mock",
   userPass: "mock",
   emailFrom: "test@example.invalid",
+  emailTo: "bookings@example.invalid",
+  public: { publicSiteUrl: "https://example.invalid" },
   mailgunApiKey: "mock",
   cmsSessionPassword: "test-only-campaign-draft-key-longer-than-32",
 };
@@ -44,6 +47,7 @@ for (const name of [
 ])
   globalThis[name] = h3[name];
 globalThis.useRuntimeConfig = () => config;
+const { fieldsConfig } = await import("../server/cms.config.ts");
 const { default: session } =
   await import("../server/api/price-picker/session.post.js");
 const { default: catalog } =
@@ -56,6 +60,12 @@ const { default: occupancy } =
   await import("../server/api/price-picker/occupancy.post.js");
 const { default: booking } =
   await import("../server/api/price-picker/booking.post.js");
+const { default: campaign } =
+  await import("../server/api/price-picker/campaign.post.js");
+const { default: profile } =
+  await import("../server/api/price-picker/profile.post.js");
+const { default: history } =
+  await import("../server/api/price-picker/history.post.js");
 hooks.deregister();
 
 const email = "test@example.invalid";
@@ -74,7 +84,9 @@ function setup(t) {
       ),
     );
   }
-  sql.exec(`INSERT INTO price_picker_staff (title, email, role) VALUES
+  sql.exec(`CREATE TABLE medarbetare (email TEXT, phone TEXT);
+    INSERT INTO medarbetare VALUES ('test@example.invalid','070-123 45 67');
+    INSERT INTO price_picker_staff (title, email, role) VALUES
     ('Sälj', 'Test@example.invalid', 'Säljare'), ('Av', 'off@example.invalid', 'Inaktiv')`);
   const place = (id, fields = {}) => ({
     id,
@@ -144,6 +156,9 @@ function setup(t) {
   for (const migration of [
     "0008_price_picker_tables",
     "0009_remove_price_picker_snapshots",
+    "0010_price_picker_offers",
+    "0011_price_picker_booking_settings",
+    "0012_price_picker_history_weeks",
   ]) {
     sql.exec(
       readFileSync(
@@ -153,7 +168,10 @@ function setup(t) {
     );
   }
   const messages = [];
-  globalThis.$fetch = async (_, { body }) => messages.push(body);
+  globalThis.$fetch = async (_, { body }) => {
+    messages.push(body);
+    return { id: "mock" };
+  };
   t.after(() => {
     delete globalThis.$fetch;
     sql.close();
@@ -193,6 +211,29 @@ function setup(t) {
   return { sql, messages, call, code };
 }
 
+test("CMS-valen matchar databasens standardvärden och bara översta raden styr bokningsläget", async (t) => {
+  const { call, sql } = setup(t);
+  const { bookingMode, partnerEmail } = fieldsConfig.price_picker_settings;
+  assert.equal(partnerEmail.type, "email");
+  assert.equal(partnerEmail.required, false);
+  const [enquiry, order] = bookingMode.select_options;
+  const row = sql
+    .prepare("SELECT booking_mode, partner_email FROM price_picker_settings")
+    .get();
+  assert.equal(row.booking_mode, enquiry.value);
+  assert.equal(row.partner_email, null);
+  sql
+    .prepare(
+      "INSERT INTO price_picker_settings (title,channels,default_flow,booking_mode,sort_order) VALUES ('Reserv','Båda','Välj medium',?,2)",
+    )
+    .run(order.value);
+  assert.equal((await call()).data.binding, false);
+  sql.exec(
+    "UPDATE price_picker_settings SET sort_order=0 WHERE title='Reserv'",
+  );
+  assert.equal((await call()).data.binding, true);
+});
+
 test("CMS styr start- och platsbilder oberoende av prisimport och synlighet", async (t) => {
   const { call, sql } = setup(t);
   sql.exec(`UPDATE price_picker_settings SET butikstv_image='Butik 1.png', storbild_image='Skylt.webp';
@@ -219,7 +260,7 @@ test("Katalogen räknar dubbelsidiga skyltar en gång och begränsar offertuppgi
   const { call, sql, code } = setup(t);
   sql.exec(`UPDATE price_picker_locations SET details=json_set(details, '$.screens', 2);
     UPDATE price_picker_locations SET details=json_set(details,
-      '$.supportsMotion', 1, '$.materialSpecNote', 'Minst 24 pixlar', '$.totalViewsPerDay', 612)
+      '$.supportsMotion', 1, '$.materialSpecNote', 'Minst 24 pixlar', '$.totalViewsPerDay', 612, '$.minViewsPerScreen',306, '$.broadcastHours','06–23','$.fromPrice',98765,'$.timeUnit','Vecka','$.maxLoopAds',16,'$.sellableSlots',11)
       WHERE id='led';
     INSERT INTO price_picker_locations (flow, id, sort_order, name, chain, sales_only, admin_only, details) VALUES
       ('storbild','golf',1,'Golf','',0,0,'{"mediaType":"golftv","screens":2}'),
@@ -231,11 +272,21 @@ test("Katalogen räknar dubbelsidiga skyltar en gång och begränsar offertuppgi
   assert.equal(led.screens, 1);
   assert.equal(led.doubleSided, true);
   assert.equal(led.totalViewsPerDay, 612);
+  assert.equal(led.broadcastHours, "06–23");
+  assert.equal(led.minViewsPerScreen, 306);
+  assert.doesNotMatch(
+    JSON.stringify(customer),
+    /fromPrice|timeUnit|maxLoopAds|sellableSlots/,
+  );
   assert.equal(led.supportsMotion, true);
   assert.equal(led.materialSpecNote, "Minst 24 pixlar");
   assert.equal(golf.screens, 2);
   assert.equal(golf.doubleSided, false);
   const seller = await call(login(await code()));
+  const staffScreen = (await call(null, { cookie: seller.cookie })).data
+    .storbild[0];
+  assert.equal(staffScreen.fromPrice, 98765);
+  assert.equal(staffScreen.sellableSlots, 11);
   for (const view of [
     customer,
     (await call(null, { cookie: seller.cookie })).data,
@@ -622,4 +673,641 @@ test("Dagens mätning hålls isär från vald period. Tomma dagar ersätts inte 
   assert.equal(missing.low, false);
   query.selection.seconds = -1;
   await assert.rejects(call(query, { cookie }, occupancy), { statusCode: 400 });
+});
+const proposal = {
+  flow: "storbild",
+  ids: ["led"],
+  selection: {
+    start: "2090-01-01",
+    weeks: 2,
+    materials: [{ id: "ready", count: 1 }],
+  },
+  expectedTotal: 48,
+};
+const contact = {
+  orgNr: "999999-9999",
+  payment: "Förskott",
+  company: "Test AB",
+  name: "Exempel",
+  email: "customer@example.invalid",
+  invoiceEmail: "invoice@example.invalid",
+  phone: "0710000000",
+  accepted: true,
+};
+const until = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+
+test("Delning innehåller endast publika kampanjval. Profilen sparas separat utan godkännande", async (t) => {
+  const { call } = setup(t);
+  const { data } = await call(
+    { ...proposal, action: "share", step: 2, contact },
+    {},
+    campaign,
+  );
+  const token = new URLSearchParams(new URL(data.url).hash.slice(1)).get(
+    "kampanj",
+  );
+  assert.ok(token);
+  assert.doesNotMatch(data.url, /Test AB|customer|invoice/);
+  const restored = (await call({ action: "openShare", token }, {}, campaign))
+    .data;
+  assert.deepEqual(restored, {
+    flow: proposal.flow,
+    ids: proposal.ids,
+    selection: proposal.selection,
+    step: 2,
+  });
+  await assert.rejects(
+    call({ action: "openShare", token: token + "x" }, {}, campaign),
+    { statusCode: 410 },
+  );
+  const saved = (await call({ action: "save", profile: contact }, {}, profile))
+    .data;
+  assert.doesNotMatch(saved.token, /customer|invoice/);
+  const fields = (
+    await call({ action: "restore", token: saved.token }, {}, profile)
+  ).data;
+  assert.equal(fields.company, contact.company);
+  assert.equal(fields.accepted, undefined);
+  await assert.rejects(
+    call({ action: "openShare", token: saved.token }, {}, campaign),
+    { statusCode: 410 },
+  );
+});
+
+test("Offert är knuten till säljare, ursprungsval och slutdatum. Kundvyn saknar interna priser", async (t) => {
+  const { call, code, sql, messages } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const body = { ...proposal, action: "offer", company: "Kundföretag", until };
+  await assert.rejects(call(body, {}, campaign), { statusCode: 403 });
+  const offer = (await call(body, { cookie }, campaign)).data;
+  const read = { action: "openOffer", token: offer.token };
+  const view = (await call(read, {}, campaign)).data;
+  assert.match(view.document, /Kundföretag/);
+  assert.match(view.document, /Sändningstid Storbild LED · 46 kr/);
+  assert.match(view.document, /Jämförelsepris · 24 kr\/vecka/);
+  assert.match(view.document, /Helår · 23 kr\/vecka · 1\s198 kr\/år/);
+  assert.equal(view.total, 48);
+  assert.doesNotMatch(
+    JSON.stringify(view),
+    /tier|basePrice|unitPrice|items|occupancy|commission|sealed/i,
+  );
+  assert.ok(!offer.url.includes("Kundföretag"));
+  assert.ok(
+    !sql
+      .prepare("SELECT sealed FROM price_picker_offers")
+      .get()
+      .sealed.includes("Kundföretag"),
+  );
+  await assert.rejects(call({ ...read, token: "0".repeat(72) }, {}, campaign), {
+    statusCode: 410,
+  });
+  const send = { ...read, action: "emailOffer", email: contact.email };
+  await assert.rejects(call(send, {}, campaign), { statusCode: 403 });
+  await assert.rejects(
+    call(
+      { ...send, email: "extra@example.org,b@example.org" },
+      { cookie },
+      campaign,
+    ),
+    { statusCode: 400 },
+  );
+  await call(send, { cookie }, campaign);
+  assert.equal(messages.at(-1).get("to"), contact.email);
+  assert.ok(messages.at(-1).get("text").includes(offer.url));
+  const order = {
+    offerToken: offer.token,
+    contact,
+    expectedTotal: 48,
+    selection: { customTotal: 1 },
+    ids: ["a"],
+  };
+  await assert.rejects(call({ ...order, expectedTotal: 1 }, {}, booking), {
+    statusCode: 409,
+  });
+  await call(order, {}, booking);
+  assert.deepEqual(
+    messages.slice(-3).map((x) => x.get("to")),
+    [config.emailTo, contact.email, "Test@example.invalid"],
+  );
+  assert.match(messages.at(-2).get("text"), /48 kr/);
+  assert.doesNotMatch(messages.at(-2).get("text"), /invoice|999999|tier/);
+  sql.exec(
+    "UPDATE price_picker_prices SET rates='99' WHERE category='storbild'",
+  );
+  await assert.rejects(call(read, {}, campaign), { statusCode: 409 });
+  sql.exec("UPDATE price_picker_offers SET expires_at=1");
+  await assert.rejects(call(read, {}, campaign), { statusCode: 410 });
+});
+test("En separat offert kan begäras men saknade priser får inte bli bindande nollpriser", async (t) => {
+  const { call, code, sql, messages } = setup(t);
+  sql.exec(
+    "UPDATE price_picker_staff SET role='Administratör' WHERE id=1; UPDATE price_picker_locations SET admin_only=1,details=json_set(details,'$.mediaType','storbild_offert') WHERE id='led'",
+  );
+  const { cookie } = await call(login(await code()));
+  const seller = (await call(null, { cookie })).data.identity;
+  assert.equal(seller.phone, "070-123 45 67");
+  assert.equal((await call()).data.identity.phone, undefined);
+  const body = {
+    ...proposal,
+    expectedTotal: 2,
+    action: "offer",
+    until,
+    sellerPhone: seller.phone,
+  };
+  await assert.rejects(
+    call({ ...body, sellerPhone: "abc" }, { cookie }, campaign),
+    { statusCode: 400 },
+  );
+  const { data } = await call(body, { cookie }, campaign);
+  assert.match(data.document, /Enligt separat offert/);
+  assert.match(data.document, /Delsumma/);
+  assert.match(data.document, /070-123 45 67/);
+  const view = (
+    await call({ action: "openOffer", token: data.token }, {}, campaign)
+  ).data;
+  assert.equal(view.separate, true);
+  assert.ok(view.payments.includes("Årsvis"));
+  const order = { offerToken: data.token, contact, expectedTotal: view.total };
+  sql.exec(
+    "UPDATE price_picker_settings SET booking_mode='Bindande beställning'",
+  );
+  await assert.rejects(call({ ...order, binding: true }, {}, booking), {
+    statusCode: 409,
+  });
+  await call(order, {}, booking);
+  assert.match(messages.at(-2).get("text"), /Enligt separat offert/);
+  assert.match(messages.at(-2).get("text"), /Ingen bokning/);
+});
+test("Rekommenderad produktionstid ger en varning men grundgränsen för start gäller", async (t) => {
+  const { call, sql, code, messages } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const start = (await call(proposal, {}, quote)).data.minimumStart;
+  sql.exec("UPDATE price_picker_materials SET days=20 WHERE id='ready'");
+  const body = { ...proposal, selection: { ...proposal.selection, start } };
+  const q = (await call(body, {}, quote)).data;
+  assert.ok(q.shortLead && q.earliest > start);
+  const offer = (
+    await call({ ...body, action: "offer", until }, { cookie }, campaign)
+  ).data;
+  const view = (
+    await call({ action: "openOffer", token: offer.token }, {}, campaign)
+  ).data;
+  assert.equal(view.canRequest, true);
+  assert.equal(view.shortLead, true);
+  await assert.rejects(
+    call(
+      {
+        ...body,
+        selection: { ...body.selection, start: "2000-01-01" },
+        contact,
+      },
+      {},
+      booking,
+    ),
+    { statusCode: 400 },
+  );
+  await call({ ...body, contact }, {}, booking);
+  assert.match(messages.at(-1).get("text"), /Kort ledtid/);
+});
+test("Offertens veckor visar publika sändningsdagar utan interna priser", async (t) => {
+  const { call, code } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const selection = {
+    ...proposal.selection,
+    schedules: { led: { mode: "interval", every: 2, offset: 0 } },
+  };
+  const q = (await call({ ...proposal, selection }, { cookie }, quote)).data;
+  const body = {
+    ...proposal,
+    selection,
+    action: "offer",
+    expectedTotal: q.total,
+    until,
+  };
+  const { data } = await call(body, { cookie }, campaign);
+  const view = (
+    await call({ action: "openOffer", token: data.token }, {}, campaign)
+  ).data;
+  assert.deepEqual(view.schedule, data.schedule);
+  assert.match(view.document, /Jämförelsepris · 13 kr\/vecka/);
+  assert.doesNotMatch(view.document, /Helår/);
+  assert.deepEqual(view.schedule, [
+    {
+      name: "led",
+      start: "2090-01-01",
+      mask: "1010101010101",
+      every: 2,
+      anchor: "2090-01-01",
+    },
+  ]);
+});
+test("Power Pictures kräver en giltig CMS-adress och får bara sina egna platser", async (t) => {
+  const { call, code, sql, messages } = setup(t);
+  sql.exec(
+    "UPDATE price_picker_locations SET name='PP - Partner' WHERE id='b'",
+  );
+  const { cookie } = await call(login(await code()));
+  const body = {
+    action: "partner",
+    flow: "butikstv",
+    ids: ["a", "b"],
+    selection: { months: 1, start: "2090-01-01", seconds: 10 },
+    expectedTotal: 180,
+    contact,
+    partnerEmail: "ignored@example.invalid",
+  };
+  await assert.rejects(call(body, {}, campaign), { statusCode: 403 });
+  const before = messages.length;
+  const setRecipient = sql.prepare(
+    "UPDATE price_picker_settings SET partner_email=?",
+  );
+  for (const address of [null, "", "a@example.invalid,b@example.invalid"]) {
+    setRecipient.run(address);
+    assert.equal((await call(null, { cookie })).data.canContactPartner, false);
+    await assert.rejects(call(body, { cookie }, campaign), { statusCode: 503 });
+  }
+  assert.equal(messages.length, before);
+  const recipient = "partner@example.invalid";
+  setRecipient.run(recipient);
+  const customer = (await call()).data;
+  const staff = (await call(null, { cookie })).data;
+  assert.equal(customer.canContactPartner, undefined);
+  assert.equal(staff.canContactPartner, true);
+  for (const data of [
+    customer,
+    staff,
+    (await call(body, { cookie }, quote)).data,
+  ])
+    assert.equal(JSON.stringify(data).includes(recipient), false);
+  await call(body, { cookie }, campaign);
+  const mail = messages.at(-1);
+  assert.equal(mail.get("to"), recipient);
+  assert.match(mail.get("text"), /PP - Partner/);
+  assert.doesNotMatch(mail.get("text"), /customer|Test AB|180 kr|999999/);
+  setRecipient.run("");
+  await assert.rejects(call(body, { cookie }, campaign), { statusCode: 503 });
+  assert.equal(messages.length, before + 1);
+});
+test("En avaktiverad säljares offert kan inte öppnas eller användas för en beställning", async (t) => {
+  const { call, sql, code, messages } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const { data } = await call(
+    { ...proposal, action: "offer", until },
+    { cookie },
+    campaign,
+  );
+  sql.exec("UPDATE price_picker_staff SET role='Inaktiv' WHERE id=1");
+  await assert.rejects(
+    call({ action: "openOffer", token: data.token }, {}, campaign),
+    { statusCode: 410 },
+  );
+  await assert.rejects(
+    call({ offerToken: data.token, contact, expectedTotal: 48 }, {}, booking),
+    { statusCode: 410 },
+  );
+  assert.equal(messages.length, 1);
+});
+test("Manus kräver säljbehörighet och Portalen. Produktion får inga priser eller fakturauppgifter", async (t) => {
+  const { call, code, sql, messages } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const body = {
+    ...proposal,
+    action: "production",
+    script: "Manus och materiallänk",
+    contact,
+  };
+  await assert.rejects(call(body, { cookie }, campaign), { statusCode: 403 });
+  sql.exec(
+    "UPDATE price_picker_materials SET id='sb_portalen', sales_only=1 WHERE id='ready'",
+  );
+  body.selection = {
+    ...proposal.selection,
+    materials: [{ id: "sb_portalen", count: 1 }],
+  };
+  await assert.rejects(call(body, {}, campaign), { statusCode: 403 });
+  await call(body, { cookie }, campaign);
+  const mail = messages.at(-1);
+  assert.equal(mail.get("to"), "produktion@adinq.se");
+  assert.match(mail.get("text"), /Manus och materiallänk/);
+  assert.doesNotMatch(
+    mail.get("text"),
+    /48 kr|invoice|customer|999999|Test AB/,
+  );
+});
+test("En extra intern kopia kan bara begäras en gång med originalets text och referens", async (t) => {
+  const { call, messages } = setup(t);
+  const { data } = await call({ ...proposal, contact }, {}, booking);
+  assert.ok(data.copyToken);
+  assert.doesNotMatch(data.copyToken, /Test AB|invoice|customer/);
+  const copy = {
+    action: "copy",
+    token: data.copyToken,
+    email: "other@example.invalid",
+    message: "falsk text",
+  };
+  await assert.rejects(
+    call({ ...copy, token: copy.token + "x" }, {}, booking),
+    { statusCode: 410 },
+  );
+  await call(copy, {}, booking);
+  await assert.rejects(call(copy, {}, booking), { statusCode: 410 });
+  assert.equal(messages.length, 3);
+  assert.equal(messages[2].get("to"), config.emailTo);
+  assert.equal(messages[2].get("text"), messages[0].get("text"));
+  assert.equal(
+    messages[2].get("subject"),
+    "Extra kopia · " + messages[0].get("subject"),
+  );
+});
+test("Mejlad kampanjlänk skapas av servern och saknar fritext och fakturauppgifter", async (t) => {
+  const { call, messages } = setup(t);
+  const data = {
+    ...proposal,
+    action: "emailShare",
+    email: contact.email,
+    contact,
+    url: "https://other.invalid",
+    name: "Fritext",
+    question: "Fritext",
+  };
+  await assert.rejects(call({ ...data, website: "spam" }, {}, campaign), {
+    statusCode: 400,
+  });
+  await assert.rejects(
+    call(
+      { ...data, email: "a@example.invalid,b@example.invalid" },
+      {},
+      campaign,
+    ),
+    { statusCode: 400 },
+  );
+  await call(data, {}, campaign);
+  assert.equal(messages.length, 1);
+  const text = messages[0].get("text");
+  assert.equal(messages[0].get("to"), contact.email);
+  assert.doesNotMatch(
+    text,
+    /other\.invalid|Fritext|999999|Test AB|invoice|customer/,
+  );
+  const url = new URL(text.split("\n").find((x) => x.startsWith("https://")));
+  assert.equal(url.origin, config.public.publicSiteUrl);
+  const token = new URLSearchParams(url.hash.slice(1)).get("kampanj");
+  const restored = await call({ action: "openShare", token }, {}, campaign);
+  assert.deepEqual(restored.data.selection, proposal.selection);
+  await assert.rejects(call(data, {}, campaign), { statusCode: 429 });
+});
+test("Rådgivning kan begäras före första platsvalet", async (t) => {
+  const { call, messages } = setup(t);
+  await call(
+    {
+      action: "advice",
+      name: contact.name,
+      email: contact.email,
+      ids: [],
+      question: "Kan jag välja andra datum?",
+    },
+    {},
+    campaign,
+  );
+  assert.equal(messages[0].get("to"), config.emailTo);
+  assert.match(messages[0].get("text"), /Kan jag välja andra datum/);
+});
+function enableTurnstile(t) {
+  config.pickerTurnstileSecret = "mock-server-secret";
+  config.pickerTurnstileSite = "mock-site";
+  t.after(() => {
+    delete config.pickerTurnstileSecret;
+    delete config.pickerTurnstileSite;
+  });
+  const original = globalThis.$fetch;
+  globalThis.$fetch = async (url, args) => {
+    if (!url.includes("siteverify")) return original(url, args);
+    const token = args.body.get("response");
+    return {
+      success:
+        args.body.get("secret") === "mock-server-secret" && token !== "invalid",
+      hostname: token === "wrong-host" ? "other.invalid" : "example.invalid",
+      action: token === "wrong-action" ? "other" : "price_picker",
+    };
+  };
+}
+test("Turnstile visar bara webbplatsnyckeln och stoppar ofullständig konfiguration", async (t) => {
+  const { call, messages } = setup(t);
+  enableTurnstile(t);
+  const { data } = await call();
+  assert.equal(data.turnstileSite, "mock-site");
+  assert.doesNotMatch(JSON.stringify(data), /mock-server-secret/);
+  config.pickerTurnstileSecret = "";
+  await assert.rejects(call({ ...proposal, contact }, {}, booking), {
+    statusCode: 503,
+  });
+  assert.equal(messages.length, 0);
+});
+test("Bokning och mejlad kampanjlänk kräver en giltig Turnstile-kontroll för rätt värd", async (t) => {
+  const { call, messages } = setup(t);
+  enableTurnstile(t);
+  const order = { ...proposal, contact };
+  const share = { ...proposal, action: "emailShare", email: contact.email };
+  for (const [body, handler] of [
+    [order, booking],
+    [share, campaign],
+  ]) {
+    for (const challenge of ["", "invalid", "wrong-host"]) {
+      await assert.rejects(call({ ...body, challenge }, {}, handler), {
+        statusCode: 400,
+      });
+    }
+  }
+  assert.equal(messages.length, 0);
+  await call({ ...order, challenge: "order-ok" }, {}, booking);
+  await call({ ...share, challenge: "share-ok" }, {}, campaign);
+  assert.equal(messages.length, 3);
+});
+test("Rådgivning skickas endast internt och skyddas av Turnstile när aktiverat", async (t) => {
+  const { call, messages } = setup(t);
+  enableTurnstile(t);
+  const data = {
+    ...proposal,
+    action: "advice",
+    name: contact.name,
+    email: contact.email,
+  };
+  await assert.rejects(call(data, {}, campaign), { statusCode: 400 });
+  await assert.rejects(
+    call({ ...data, challenge: "wrong-action" }, {}, campaign),
+    { statusCode: 400 },
+  );
+  await call({ ...data, challenge: "advice-ok" }, {}, campaign);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].get("to"), config.emailTo);
+});
+test("Admin kan spara och läsa priser för offertskyltar. Andra roller nekas", async (t) => {
+  const { call, code, sql } = setup(t);
+  const body = {
+    action: "save",
+    mode: "signTotals",
+    id: "led",
+    amount: 1234,
+    percent: 2,
+    weeks: 4.5,
+  };
+  await assert.rejects(call(body, {}, history), { statusCode: 403 });
+  sql.exec(
+    "UPDATE price_picker_staff SET role='Administratör' WHERE id=1;UPDATE price_picker_locations SET details=json_set(details,'$.mediaType','storbild_offert') WHERE id='led'",
+  );
+  const { cookie } = await call(login(await code()));
+  await assert.rejects(call({ ...body, amount: 0 }, { cookie }, history), {
+    statusCode: 400,
+  });
+  await assert.rejects(call({ ...body, weeks: 500 }, { cookie }, history), {
+    statusCode: 400,
+  });
+  const entry = (await call(body, { cookie }, history)).data[0];
+  assert.equal(entry.weeks, 4.5);
+  assert.equal(
+    (await call({ action: "read", id: "led" }, { cookie }, history)).data[0]
+      .amount,
+    1234,
+  );
+});
+test("Beläggning tar med sändningsdagarna och visningsandelen för vald skärm", async (t) => {
+  const { call, code } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const selection = {
+    start: "2090-01-01",
+    weeks: 1,
+    schedules: { led: { mode: "dates", dates: ["2090-01-02"] } },
+    shares: { led: "quarter" },
+  };
+  const result = (
+    await call(
+      { flow: "storbild", ids: ["led"], selection },
+      { cookie },
+      occupancy,
+    )
+  ).data;
+  assert.equal(result.rows.led.days, 1);
+  assert.equal(result.rows.led.peakBase, 15);
+  assert.equal(result.rows.led.added, 2.5);
+});
+test("Bindande läge kräver uttryckliga godkännanden på servern och kan inte väljas av anroparen", async (t) => {
+  const { call, messages, sql } = setup(t);
+  const order = { ...proposal, binding: true, contact };
+  assert.equal((await call()).data.binding, false);
+  await assert.rejects(call(order, {}, booking), { statusCode: 409 });
+  sql.exec(
+    "UPDATE price_picker_settings SET booking_mode='Bindande beställning'",
+  );
+  assert.equal((await call()).data.binding, true);
+  await assert.rejects(call({ ...order, binding: false }, {}, booking), {
+    statusCode: 409,
+  });
+  for (const missing of [
+    { authorized: false, terms: true },
+    { authorized: true, terms: false },
+    { authorized: true, terms: true, accepted: false },
+  ])
+    await assert.rejects(
+      call(
+        { ...order, contact: { ...contact, termsVersion, ...missing } },
+        {},
+        booking,
+      ),
+      { statusCode: 400 },
+    );
+  assert.equal(messages.length, 0);
+  await assert.rejects(
+    call(
+      {
+        ...order,
+        contact: {
+          ...contact,
+          terms: true,
+          authorized: true,
+          termsVersion: "tidigare",
+        },
+      },
+      {},
+      booking,
+    ),
+    { statusCode: 400 },
+  );
+  await call(
+    {
+      ...order,
+      contact: { ...contact, terms: true, authorized: true, termsVersion },
+    },
+    {},
+    booking,
+  );
+  assert.match(messages[0].get("text"), /firmateckningsbehörighet/);
+  assert.match(messages[1].get("text"), /beställning/);
+  assert.match(messages[1].get("text"), /11\. Driftstörningar/);
+});
+
+test("En preliminär offert utan material är en säljarkopia utan utskick, länk eller lagring", async (t) => {
+  const { call, code, sql, messages } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const count = messages.length;
+  const body = {
+    ...proposal,
+    action: "previewOffer",
+    until,
+    selection: { ...proposal.selection, materials: [] },
+    expectedTotal: 46,
+  };
+  await assert.rejects(call(body, {}, campaign), { statusCode: 403 });
+  await assert.rejects(
+    call({ ...body, expectedTotal: 0 }, { cookie }, campaign),
+    { statusCode: 409 },
+  );
+  await assert.rejects(
+    call({ ...body, action: "offer" }, { cookie }, campaign),
+    { statusCode: 400 },
+  );
+  const { data } = await call(body, { cookie }, campaign);
+  assert.match(data.document, /Preliminär offert/);
+  assert.match(data.document, /Helår · 23 kr\/vecka · 1\s196 kr\/år/);
+  assert.match(data.document, /46 kr \(material tillkommer\)/);
+  assert.equal(data.token, undefined);
+  assert.equal(data.url, undefined);
+  assert.equal(
+    sql.prepare("SELECT COUNT(*) AS n FROM price_picker_offers").get().n,
+    0,
+  );
+  assert.equal(messages.length, count);
+});
+test("Utkast sparar tillåten fakturering och säljarens offertdatum utan kontakt eller samtycke", async (t) => {
+  const { call, code } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const body = {
+    ...proposal,
+    action: "save",
+    step: 3,
+    selection: { ...proposal.selection, weeks: 16 },
+    payment: "Kvartalsvis",
+    until,
+    contact,
+    accepted: true,
+  };
+  async function restore(body, headers) {
+    const { data } = await call(body, headers, draft);
+    return (
+      await call({ action: "restore", token: data.token }, headers, draft)
+    ).data;
+  }
+  const staff = await restore(body, { cookie });
+  assert.equal(staff.payment, body.payment);
+  assert.equal(staff.until, until);
+  assert.equal(staff.contact, undefined);
+  assert.equal(staff.accepted, undefined);
+  const customer = await restore(body, {});
+  assert.equal(customer.payment, body.payment);
+  assert.equal(customer.until, undefined);
+  const other = await restore(
+    { ...body, payment: "Årsvis", until: "2000-01-01" },
+    { cookie },
+  );
+  assert.equal(other.payment, undefined);
+  assert.equal(other.until, "");
 });

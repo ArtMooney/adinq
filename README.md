@@ -57,11 +57,26 @@ npx wrangler d1 execute adinq --local --file=migrations/0006_price_picker.sql
 npx wrangler d1 execute adinq --local --file=migrations/0007_price_picker_images.sql
 npx wrangler d1 execute adinq --local --file=migrations/0008_price_picker_tables.sql
 npx wrangler d1 execute adinq --local --file=migrations/0009_remove_price_picker_snapshots.sql
+npx wrangler d1 execute adinq --local --file=migrations/0010_price_picker_offers.sql
+npx wrangler d1 execute adinq --local --file=migrations/0011_price_picker_booking_settings.sql
+npx wrangler d1 execute adinq --local --file=migrations/0012_price_picker_history_weeks.sql
 ```
 
 For production, replace `--local` with `--remote` only for migrations that have
 not yet run. Preview and production currently share the same D1 database.
-Check the target database before deploying.
+Check the target database before deploying. Migration `0010` adds only
+`price_picker_offers` and `price_picker_sign_history`. It can run independently
+of older deployments after checking that both tables are missing.
+Apply migration `0011` before deploying this version. It adds `booking_mode`
+and `partner_email` to `price_picker_settings`. Existing rows default to
+non-binding enquiries with partner email disabled.
+Migration `0012` adds nullable `weeks` to `price_picker_sign_history` for
+fixed totals. Existing entries keep their unknown duration.
+
+Large-screen records in `price_picker_locations.details` can include
+`broadcastHours` and `minViewsPerScreen`. Only staff see `fromPrice` with
+`timeUnit`, `maxLoopAds` and `sellableSlots`. Import these fields separately
+from the private location data. The migration contains no prices.
 
 ### Pricing and occupancy data
 
@@ -82,7 +97,9 @@ tables from a trusted private source before enabling the picker.
 For Storbild imports, keep `materialSpecNote`, `supportsMotion` and the original
 `screens` and `totalViewsPerDay` values in the location's `details`. The catalog
 counts two faces of an LED or quote-only sign as one physical screen. The
-picker halves daily views only for LED screens with half share of voice.
+picker scales daily views and occupancy by each LED screen's actual share.
+Quarter, half, full and double use the standard spot as the base. Custom
+percentages refer to the full loop and use the prototype's 0.05–5× bounds.
 
 For both flows, import `dailyVisitors` and `footfall` into `details`. They
 come from `BUTIKSTV_DATA` and `STORBILD_DATA` in the supplied prototype.
@@ -92,11 +109,26 @@ visits multiplied by 4.33, rounded once. Zero or missing counts are flagged.
 Visits include repeat visits. Radius search uses the average coordinates of
 the visible locations in the selected town.
 
-The quote endpoint calculates the comparison for 12 months, 52 weeks or
-365 consecutive days for Willys using the same cards and rules as the order.
+The quote endpoint calculates 12-month and 52-week comparisons using
+the same cards and rules as the order. Butiks-TV campaigns, including Willys, can
+span up to 3,660 days including the start date. Annual billing is available
+above 370 days. Willys packages use the 28- and 70-day comparisons below.
 Short campaigns under one month show their actual period price. For mixed
 LED and indoor campaigns, weekly and monthly rates cover airtime only.
 Willys tips compare the next 28- or 70-day package with the current price.
+Scattered Willys dates also qualify. Changing to a consecutive package
+requires confirmation. Custom schedules and fixed totals skip extensions.
+Quote-only signs with a weekly rate are billed for at least one week.
+For ordinary interval, weekday and date schedules, the campaign determines
+the price tier and the active days determine the charged fraction.
+
+Staff can specify date ranges, weekdays, individual dates and repeating
+intervals. The server merges overlapping periods and computes volume
+discounts for simultaneous locations in each time interval. A rotation
+group uses one slot and splits time among its members. LED end dates can
+cover partial weeks and indoor displays can start separately. Willys packages
+use the number of selected dates and require complete Monday–Sunday weeks
+in weekly mode. The occupancy calculation uses only scheduled days.
 
 Only signed-in sales staff and administrators can request occupancy. The
 server filters locations by role and channel, then aggregates daily readings
@@ -127,6 +159,8 @@ Use the following sections in the ADinQ CMS. The labels match the Swedish interf
   the initial view, cover images, discount limits and price tier rules for
   locations that pay commission. Leave discount fields blank to use the Excel
   values. Remove an uploaded cover image to restore the site's default.
+  The same row controls the booking mode and Power Pictures recipient.
+  Changes affect both preview and production when they share D1.
 - **Prisväljaren – platsbilder** — Add, replace or remove images for large
   screens. Use the location's `MP_ID` from the **Storbild** worksheet in Excel.
   Images under `cms-files/` in R2 are public by direct link. The catalog only
@@ -142,23 +176,131 @@ Use the following sections in the ADinQ CMS. The labels match the Swedish interf
 file when you replace an image. Local edits can affect production when both
 environments use the same R2 bucket.
 
+### Pricing and schedules
+
+The first selection defaults to 12 weeks for LED and 12 months for indoor
+screens. **Ny kundoffert** resets these to 4 weeks and 6 months. The national
+Willys package starts at one day and shows package tips without a monthly rate.
+Each LED screen's individual tier choices follow its own rate card. A fixed
+discount uses the available allowance on non-commission airtime first.
+
+**Fördela i följd** with **Dela perioden jämnt** splits the selected period
+for one medium. With both LED and indoor screens, it splits a full year from
+the campaign start, with LED first. Custom schedules show current unit prices
+without a full-year comparison.
+
+Starting a rotation with no selected price tier sets the annual rate for that
+location until the rotation ends or its own tier is changed. Later changes to
+the shared tier leave this choice in place. Commission rules still apply.
+The per-location Auto setting follows the campaign duration
+even when a global tier is selected. Overlapping date ranges count once and
+gaps between separate periods are excluded from the billing interval.
+
+A blank or zero price for a quote-only sign leaves that sign outside the
+subtotal. The customer can request a separate quote. Binding orders require
+all sign prices to be set. The minimum start is three working days away.
+Longer production lead times give a warning and allow the request to proceed.
+
 ### Campaign drafts
 
-The user can save one draft per browser and account/role for 30 days.
+The picker automatically saves one draft per browser and account/role for
+30 days. Users can opt out, update manually and delete the draft. A new
+selection requires confirmation before replacing a previous session's draft.
 The server seals the selected campaign inputs using a dedicated key derived
 from `NUXT_CMS_SESSION_PASSWORD` and the current identity. The browser stores
-the sealed draft in local storage. Contact and billing details, consent and
-calculated rates are excluded. Changing the session secret invalidates drafts.
+the sealed draft in local storage. Drafts include the billing interval and,
+for staff, the offer expiry date. An expired date must be selected again.
+Names, addresses, contact details, notes, consent and calculated rates
+are excluded. Changing the session secret invalidates drafts.
 Restoring requires the same role and, for staff, the same signed-in account.
 The picker checks access and calculates fresh prices before continuing.
+
+Contact and billing details can be saved separately on explicit request.
+The encrypted profile uses a separate key and expires after 30 days.
+Approval, order notes and payment terms are never restored from it.
+
+### Offers and sharing
+
+A customer can copy or email a link with sealed campaign inputs. It expires
+after 30 days. The server generates the link and summary without contact
+details or user-supplied messages. Opening the link validates the selection
+and refreshes the quote.
+Staff can preview a temporary copy of the wizard. Preview edits cannot be
+submitted or autosaved. Selecting a different medium keeps the company and
+contact fields in memory and clears consent, notes and campaign settings.
+A new customer offer clears the current selection and contact form while
+retaining the staff session and separately saved profile. The seller's
+optional phone number defaults to the employee record matching the verified
+email address and can be edited before creating the offer.
+
+Staff can preview and print a preliminary offer after selecting a location.
+This creates no link or persisted offer. Staff create a shareable offer in
+the contact step, preview the document, then copy
+its link, print it or send it through Mailgun. Editing creates a new offer.
+Existing offers keep their original expiry. The server checks the issuer's
+role, selected locations, pricing, deadline and materials when opening,
+emailing or submitting an offer. It rejects changed totals or terms.
+
+The customer URL uses a random reference in the fragment. D1 stores a hash
+and a sealed offer. Anyone with the link can see the customer-facing document,
+including the supplied contact name, company and offered total. Keep these
+links private. Expired entries are removed on subsequent offer creation.
+Set `NUXT_PUBLIC_SITE_URL` to the intended HTTPS site. Keep preview and live
+session secrets separate. Rotating a secret invalidates the links, drafts
+and profiles issued with it. Admins can save and reuse their last 20 prices
+per quote-only screen. Customer offers itemize airtime by medium and include
+unit prices and a full-year comparison when applicable. The internal print
+view includes the schedule and commission breakdown.
 
 ### Booking requests and tests
 
 Check `NUXT_EMAIL_FROM`, `NUXT_EMAIL_TO`, `NUXT_MAILGUN_API_KEY` and
 `NUXT_CMS_SESSION_PASSWORD` in the target environment. The server recalculates
-the price and emails the booking request to ADinQ. The customer can print the
-campaign breakdown from the on-screen confirmation. The email receipt includes
-only the reference number and a fixed acknowledgement. This flow does not
-create a booking in Grassfish.
+the price and sends the full request to ADinQ, a customer-facing campaign
+summary and reference to the customer, and a copy to the verified seller
+when applicable. Receipt or seller copy failures do not resubmit the order.
+Editing from a confirmation starts a new copy requiring fresh consent.
+It leaves the submitted request intact. A shared offer keeps its original
+campaign selection locked. The confirmation page also allows one extra
+internal copy within ten minutes.
+It uses the original message and reference, with a sealed token and a
+single-use record in `price_picker_requests`. There is no automatic
+reservation in Grassfish.
 
-Run the tests with `node --test tests/*.test.js`.
+All mail uses Mailgun. Advice requests go to `NUXT_EMAIL_TO`, with or
+without a campaign selection. Portal text and material links go to ADinQ
+Production. The browser cannot override internal or partner recipients.
+
+Enter a verified address in **E-post för förfrågningar till Power Pictures**
+to let staff request availability for selected partner locations. An empty
+or invalid address hides the button and blocks delivery on the server.
+The picker never returns the address to the browser. Partner enquiries
+contain only partner locations, dates, duration and seller details.
+
+**Bokningsläge** defaults to **Icke bindande förfrågan**. Select
+**Bindande beställning** only after reviewing the customer-supplied terms
+in `shared/price-picker/terms.js`. Update `termsVersion` whenever the terms
+change. The server checks the version and three confirmations. Internal mail
+records the time and version. The customer receives the full terms.
+Printouts include the terms as an appendix. Offers and non-binding
+enquiries display them for information only. There is no separate
+electronic signature provider.
+
+### Turnstile for the price picker
+
+Leave both Turnstile keys empty for local development. Honeypot, rate and
+duplicate checks still apply. Setting only one key blocks submissions.
+
+To enable automatic checks for booking requests, campaign link emails and
+advice requests, select **Non-Interactive** when
+[creating the widget in Cloudflare](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/).
+The sitekey determines the mode. The form shows the check and waits for it
+to finish before enabling submission.
+
+Use separate widgets for Preview (`adinq.pages.dev`, including branch
+subdomains) and Production (`www.adinq.se`). Set the matching pair in each
+Pages environment. Put the sitekey in `NUXT_PICKER_TURNSTILE_SITE` and store
+`NUXT_PICKER_TURNSTILE_SECRET` as a server-only secret.
+
+Run `node --test tests/*.test.js` with no keys. The tests use synthetic
+contacts, in-memory SQLite and mocked Mailgun and Turnstile responses.

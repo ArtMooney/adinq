@@ -1,7 +1,19 @@
+import {
+  organizationNumber,
+  validPhone,
+} from "#shared/price-picker/contact.js";
+import { termsText, termsVersion } from "#shared/price-picker/terms.js";
 import { sql } from "drizzle-orm";
 import { createError } from "h3";
-import { sendEmail } from "../mailgun/send-email.js";
+import {
+  deliver,
+  requireDelivery,
+  safeField,
+  validAddress,
+} from "./communication.js";
+import { campaignText } from "#shared/price-picker/document.js";
 import { pickerHash } from "./hash.js";
+import { sealPickerData, unsealPickerData } from "./sealed.js";
 import { paymentChoices } from "./periods.js";
 
 function requireContact(valid, message = "Kontrollera kontaktuppgifterna.") {
@@ -21,32 +33,13 @@ function contactDetails(input, periods) {
   };
   const email = (key) => {
     const address = field(key, 254);
-    requireContact(
-      /^[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/i.test(
-        address,
-      ),
-      "Kontrollera e-postadresserna.",
-    );
+    requireContact(validAddress(address), "Kontrollera e-postadresserna.");
     return address;
   };
-  const digits = /^(?:16|19|20)?(\d{6})-?(\d{4})$/.exec(field("orgNr", 13));
-  const orgNr = digits && digits[1] + digits[2];
-  // Luhn, även för enskild firma och nummer med sekelsiffra.
-  const checksum =
-    orgNr &&
-    [...orgNr].reduce((sum, digit, index) => {
-      const n = Number(digit) * (index % 2 === 0 ? 2 : 1);
-      return sum + (n > 9 ? n - 9 : n);
-    }, 0);
-  requireContact(
-    orgNr && orgNr !== "0000000000" && checksum % 10 === 0,
-    "Kontrollera organisationsnumret.",
-  );
+  const orgNr = organizationNumber(field("orgNr", 13));
+  requireContact(orgNr, "Kontrollera organisationsnumret.");
   const phone = field("phone", 30);
-  requireContact(
-    /^\+?[\d ()-]+$/.test(phone) && /^\d{6,15}$/.test(phone.replace(/\D/g, "")),
-    "Kontrollera telefonnumret.",
-  );
+  requireContact(validPhone(phone), "Kontrollera telefonnumret.");
   const payment = field("payment", 30);
   requireContact(
     paymentChoices(periods).includes(payment),
@@ -56,6 +49,7 @@ function contactDetails(input, periods) {
   requireContact(typeof notes === "string" && notes.length <= 2000);
   return {
     company: field("company", 150),
+    popularName: safeField(input.popularName ?? "", 150),
     name: field("name", 100),
     orgNr,
     phone,
@@ -67,7 +61,8 @@ function contactDetails(input, periods) {
   };
 }
 
-async function reserveRequest(db, secret, ip, orgNr, total) {
+export async function reserveRequest(db, secret, ip, orgNr, total, limit = 3) {
+  if (!secret) throw createError({ statusCode: 503 });
   const now = Date.now();
   const client = await pickerHash(`${secret}:booking:ip:${ip}`);
   const fingerprint = await pickerHash(
@@ -88,7 +83,7 @@ async function reserveRequest(db, secret, ip, orgNr, total) {
     SELECT ${reference}, ${client}, ${fingerprint}, ${now}
     WHERE NOT EXISTS (
       SELECT 1 FROM price_picker_requests WHERE fingerprint = ${fingerprint} AND created_at > ${now - 120_000}
-    ) AND (SELECT count(*) FROM price_picker_requests WHERE client = ${client} AND created_at > ${cutoff}) < 3
+    ) AND (SELECT count(*) FROM price_picker_requests WHERE client = ${client} AND created_at > ${cutoff}) < ${limit}
     RETURNING ref
   `);
   if (!result)
@@ -99,35 +94,32 @@ async function reserveRequest(db, secret, ip, orgNr, total) {
   return reference;
 }
 
-function requestText(contact, { stores, selection, quote, identity, periods }) {
-  const screens = stores.map((store) => {
-    const line = quote.items?.find((item) => item.id === store.id);
-    const amount = line?.total != null ? ` · ${line.total} kr` : "";
-    return `${store.name} (${store.city}, ${store.id})${amount}`;
-  });
-  const materials = (selection.materials ?? []).map(({ id, count }) => {
-    const item = quote.materialOptions.find((option) => option.id === id);
-    return `${count} × ${item.name} (${item.id})`;
-  });
+function requestText(contact, request) {
+  const { stores, quote, identity, binding } = request;
   return [
-    "Icke bindande bokningsförfrågan",
+    binding
+      ? "Beställning · Villkor och firmateckningsbehörighet bekräftade " +
+        new Date().toISOString()
+      : "Icke bindande bokningsförfrågan",
+    binding ? "Villkorsversion " + termsVersion : null,
+    request.offerRef ? "Offert " + request.offerRef : null,
     identity.role === "customer"
       ? "Från webbplatsen"
-      : `Handläggare ${identity.name} (${identity.email})`,
-    "",
-    ...periods.map(({ label, start, end }) => `${label} · ${start} – ${end}`),
-    stores[0].mediaType === "butikstv"
-      ? `Filmlängd ${selection.seconds} sekunder`
+      : ["Handläggare " + identity.name, identity.email, identity.phone]
+          .filter(Boolean)
+          .join(" · "),
+    quote.shortLead
+      ? "Kort ledtid. Bekräfta produktionsstart med kunden."
       : null,
-    selection.halfSov ? "Halv SoV" : null,
-    ...screens,
     "",
-    ...materials,
-    `Sändningstid ${quote.butikstv + quote.storbild_led + quote.golftv} kr`,
-    `Produktion ${quote.material} kr`,
-    `Rabatt ${quote.discount} kr`,
-    `Beräknad summa exkl. moms ${quote.total} kr`,
+    campaignText(request),
+    ...stores.map((s) =>
+      [s.id, s.name, quote.items?.find((i) => i.id === s.id)?.total]
+        .filter((x) => x != null)
+        .join(" · "),
+    ),
     "",
+    contact.popularName,
     `${contact.company} · ${contact.orgNr}`,
     `${contact.name} · ${contact.email} · ${contact.phone}`,
     `Fakturering ${contact.payment} · ${contact.invoiceEmail}`,
@@ -139,7 +131,7 @@ function requestText(contact, { stores, selection, quote, identity, periods }) {
 }
 
 export async function sendBooking(request) {
-  const { db, ip, config, quote } = request;
+  const { db, ip, config, quote, binding } = request;
   const contact = contactDetails(request.contact, request.periods);
   const { emailFrom, emailTo, mailgunApiKey, cmsSessionPassword } = config;
   if (!emailFrom || !emailTo || !mailgunApiKey || !cmsSessionPassword) {
@@ -148,6 +140,13 @@ export async function sendBooking(request) {
       message: "Bokningsförfrågningar är tillfälligt avstängda.",
     });
   }
+  if (binding)
+    requireContact(
+      request.contact.authorized === true &&
+        request.contact.terms === true &&
+        request.contact.termsVersion === termsVersion,
+      "Bekräfta villkoren och din behörighet.",
+    );
   const message = requestText(contact, request);
   const reference = await reserveRequest(
     db,
@@ -156,21 +155,102 @@ export async function sendBooking(request) {
     contact.orgNr,
     quote.total,
   );
-  const deliver = (to, subject, text) =>
-    sendEmail(emailFrom, to, subject, text, mailgunApiKey)
-      .then((response) => Boolean(response?.id))
-      .catch(() => false);
-  if (!(await deliver(emailTo, `Bokningsförfrågan ${reference}`, message))) {
-    throw createError({
-      statusCode: 502,
-      message:
-        "Det gick inte att bekräfta leveransen. Försök igen om en stund.",
-    });
-  }
+  const title = binding ? "Beställning" : "Bokningsförfrågan";
+  const subject = title + " " + reference;
+  const seller =
+    request.identity.role !== "customer" ? request.identity.email : null;
+  // Prepare the optional copy before sending. A failed copy must never cause
+  // the browser to retry an order already accepted by Mailgun.
+  const copyToken = request.event
+    ? await sealPickerData(request.event, config, "copy", {
+        reference,
+        subject,
+        message,
+        seller,
+      })
+    : undefined;
+  await requireDelivery(config, emailTo, subject, message);
+  const confirmation = binding
+    ? "Tack för din beställning. Du har godkänt ADinQ:s allmänna villkor och bekräftat din behörighet."
+    : "Tack för din förfrågan! Vi återkommer till dig. Ingen bokning har gjorts.";
   const confirmed = await deliver(
+    config,
     contact.email,
-    `ADinQ har tagit emot din förfrågan ${reference}`,
-    `Tack för din förfrågan! Ditt referensnummer är ${reference}. Vi återkommer till dig. Ingen bokning har gjorts.`,
+    "ADinQ · " + subject,
+    [
+      confirmation,
+      "Ditt referensnummer är " + reference + ".",
+      ...(seller
+        ? [
+            [
+              "Kontakt på ADinQ",
+              request.identity.name,
+              seller,
+              request.identity.phone,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          ]
+        : []),
+      ...(quote.shortLead
+        ? ["Kort ledtid. Vi återkommer om startdatumet."]
+        : []),
+      request.offerRef ? "Offert " + request.offerRef : "",
+      "",
+      campaignText(request),
+      "Betalningsintervall · " + contact.payment,
+      ...(binding
+        ? ["", "ADinQ:s allmänna villkor · " + termsVersion, termsText]
+        : []),
+    ].join("\n"),
   );
-  return { reference, confirmed };
+  const copied =
+    seller && seller.toLowerCase() !== emailTo.toLowerCase()
+      ? validAddress(seller) &&
+        (await deliver(config, seller, "Säljarkopia · " + subject, message))
+      : true;
+  return {
+    reference,
+    confirmed,
+    copyToken,
+    ...(request.identity.role !== "customer" && !request.offerRef
+      ? { copied }
+      : {}),
+  };
+}
+
+// One extra internal copy of an existing order. Recipients and text never
+// come from the copy form. Keep the original reservation for duplicate checks.
+export async function sendBookingCopy(event, db, config, token) {
+  const { reference, subject, message, seller } = await unsealPickerData(
+    event,
+    config,
+    "copy",
+    token,
+  );
+  const result = await db.get(sql`
+    INSERT INTO price_picker_requests (ref, client, fingerprint, created_at)
+    SELECT 'copy-' || ref, 'copy-' || client, 'copy-' || fingerprint, created_at
+    FROM price_picker_requests
+    WHERE ref = ${reference} AND created_at > ${Date.now() - 600000}
+    ON CONFLICT(ref) DO NOTHING RETURNING ref
+  `);
+  if (!result)
+    throw createError({
+      statusCode: 410,
+      message: "Kopian har redan begärts eller tiden har gått ut.",
+    });
+  const title = "Extra kopia · " + subject;
+  await requireDelivery(config, config.emailTo, title, message);
+  if (
+    seller &&
+    validAddress(seller) &&
+    seller.toLowerCase() !== config.emailTo.toLowerCase()
+  ) {
+    const active = await db.get(
+      sql`SELECT 1 FROM price_picker_staff WHERE email = ${seller} AND role IN ('Säljare', 'Administratör')`,
+    );
+    if (active) await deliver(config, seller, title, message);
+  }
+  return { ok: true };
 }

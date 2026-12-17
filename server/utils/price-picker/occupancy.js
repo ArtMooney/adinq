@@ -1,11 +1,24 @@
+import {
+  isPartner,
+  maxCampaignDays,
+  activePlan,
+  activeNumbers,
+  shareRatio,
+  epoch,
+  rangeFor,
+  screenWeeks,
+  dateAt,
+} from "#shared/price-picker/schedule.js";
 import { sql } from "drizzle-orm";
-import { campaignPeriods, periodDays } from "./periods.js";
+import { periodDays } from "./periods.js";
 import { maxFilmSeconds } from "./pricing.js";
 
 // The location list needs a period before a first store has been selected.
 export function occupancyPeriod(flow, selection) {
   const tv = flow === "butikstv";
-  const { start, end, seconds, weeks, months, willysDays, halfSov } = selection;
+  const { start, end, seconds, months, willysDays, halfSov } = selection;
+  if (selection.willysDates != null && (!tv || !willysDays))
+    throw new RangeError();
   if (tv) {
     if (
       !Number.isFinite(seconds) ||
@@ -18,24 +31,21 @@ export function occupancyPeriod(flow, selection) {
       if (
         !Number.isInteger(willysDays) ||
         willysDays < 1 ||
-        willysDays > 366 ||
+        willysDays > maxCampaignDays ||
         end ||
         seconds > 15
       )
         throw new RangeError();
     } else if (!end && ![1, 3, 6, 12].includes(months)) throw new RangeError();
-  } else if (
-    !Number.isInteger(weeks) ||
-    weeks < 1 ||
-    weeks > 52 ||
-    (halfSov != null && typeof halfSov !== "boolean")
-  )
-    throw new RangeError();
-  const [period] = campaignPeriods(
-    [{ mediaType: tv ? "butikstv" : "storbild_led" }],
-    tv ? { start, end, months, willysDays } : { start, weeks },
-  );
-  return { start, end: period.end, days: periodDays(start, period.end) };
+  } else {
+    screenWeeks(selection);
+    if (halfSov != null && typeof halfSov !== "boolean") throw new RangeError();
+  }
+  const range = rangeFor(tv ? "butikstv" : "storbild_led", selection);
+  return {
+    ...range,
+    days: selection.willysDates?.length ?? periodDays(start, range.end),
+  };
 }
 
 function playerCodes(store) {
@@ -53,13 +63,14 @@ function playerCodes(store) {
 
 // Aggregate inside D1. For a location with several players, take the highest
 // utilization for each day before calculating the period average.
-async function dailyStats(db, players, period, today) {
+async function dailyStats(db, players, period, today, masks) {
   return db.all(sql`
     WITH daily AS (
-      SELECT m.key AS id, d.key AS date, MAX(d.value) AS pct
+      SELECT m.key AS id, d.key AS date, MAX(d.value) AS pct, mask.value AS mask
       FROM json_each(${JSON.stringify(players)}) AS m
       CROSS JOIN json_each(m.value) AS code
       JOIN price_picker_player_occupancy AS p ON p.player_id = code.value
+      LEFT JOIN json_each(${JSON.stringify(masks)}) AS mask ON mask.key=m.key
       LEFT JOIN json_each(p.days) AS d
         ON d.key = ${today} OR d.key BETWEEN ${period.start} AND ${period.end}
       GROUP BY m.key, d.key
@@ -67,7 +78,7 @@ async function dailyStats(db, players, period, today) {
     SELECT id, MAX(CASE WHEN date = ${today} THEN pct END) AS today,
            COUNT(active) AS days, AVG(active) AS average, MAX(active) AS peak
     FROM (
-      SELECT *, CASE WHEN date BETWEEN ${period.start} AND ${period.end} THEN pct END AS active
+      SELECT *, CASE WHEN date BETWEEN ${period.start} AND ${period.end} AND (mask IS NULL OR substr(mask,1+CAST(julianday(date)-julianday(${period.start}) AS INTEGER),1)='1') THEN pct END AS active
       FROM daily
     ) GROUP BY id
   `);
@@ -81,7 +92,7 @@ export function occupancyStats(store, base, selection, role) {
     store.loopSeconds || (store.playerId.includes("AQVPLY") ? 120 : 300);
   const seconds = tv
     ? Math.min(selection.seconds, maxFilmSeconds([store], role))
-    : store.spotLength * (selection.halfSov ? 0.5 : 1);
+    : store.spotLength * shareRatio(store, selection);
   const added = (seconds * 100) / loop;
   const today = base.today;
   const peak = base.peak + added;
@@ -114,10 +125,7 @@ export async function readOccupancy(db, stores, period, selection, role) {
   const players = {};
   const rows = {};
   for (const store of stores) {
-    if (
-      /^pp\s*-/i.test(store.name) ||
-      /power\s*picture/i.test(store.systemType)
-    ) {
+    if (isPartner(store)) {
       rows[store.id] = { external: "Extern (PP)" };
       continue;
     }
@@ -127,9 +135,48 @@ export async function readOccupancy(db, stores, period, selection, role) {
   const today = new Date().toLocaleDateString("sv-SE", {
     timeZone: "Europe/Stockholm",
   });
-  const bases = await dailyStats(db, players, period, today);
+  const masks = {},
+    counts = {},
+    daysById = new Map();
+  let first = epoch(period.start),
+    last = epoch(period.end);
+  const nationalDays = selection.willysDates?.map(epoch);
+  for (const id of Object.keys(players)) {
+    const schedule = selection.schedules?.[id];
+    if (!schedule && !selection.willysDates) continue;
+    const days = nationalDays ?? activeNumbers(activePlan(period, schedule));
+    daysById.set(id, days);
+    first = Math.min(first, ...days);
+    last = Math.max(last, ...days);
+  }
+  if (last - first >= maxCampaignDays) throw new RangeError();
+  for (const id of Object.keys(players)) {
+    const days = daysById.get(id);
+    if (!days && first === epoch(period.start) && last === epoch(period.end))
+      continue;
+    const mask = Array(last - first + 1).fill("0");
+    if (days) for (const d of days) mask[d - first] = "1";
+    else
+      mask.fill(
+        "1",
+        epoch(period.start) - first,
+        epoch(period.end) - first + 1,
+      );
+    masks[id] = mask.join("");
+    counts[id] = days?.length ?? period.days;
+  }
+  const bases = await dailyStats(
+    db,
+    players,
+    { start: dateAt(first), end: dateAt(last) },
+    today,
+    masks,
+  );
   const byId = new Map(stores.map((s) => [s.id, s]));
   for (const base of bases)
-    rows[base.id] = occupancyStats(byId.get(base.id), base, selection, role);
+    rows[base.id] = {
+      ...occupancyStats(byId.get(base.id), base, selection, role),
+      ...(counts[base.id] ? { activeDays: counts[base.id] } : {}),
+    };
   return rows;
 }

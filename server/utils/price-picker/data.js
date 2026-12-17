@@ -64,7 +64,11 @@ export async function readPickerData(db, { flow, ids, willys } = {}) {
       db
         .select()
         .from(rules)
-        .where(flow ? undefined : inArray(rules.key, ["rules", "campaigns"])),
+        .where(
+          flow
+            ? undefined
+            : inArray(rules.key, ["rules", "campaigns", "butiksTvLoopSeconds"]),
+        ),
       db.select().from(prices).where(priceFilter),
       ...(flow
         ? [

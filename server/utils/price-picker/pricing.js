@@ -1,3 +1,11 @@
+import {
+  shareRatio,
+  screenWeeks,
+  maxCampaignDays,
+  rangeFor,
+  activePlan,
+} from "#shared/price-picker/schedule.js";
+import { rankedSlots, priceScheduled, validateOptions } from "./schedule.js";
 import { periodDays } from "./periods.js";
 import {
   materialForSelection,
@@ -70,6 +78,17 @@ function tvDays(days) {
   return { months: preset?.[2] ?? days / 30.416, tier };
 }
 
+// Äldre sparade scheman utan annualTier följer den dåvarande gemensamma basen.
+function requestedTier(store, selection, common) {
+  const local = selection.tiers?.[store.id];
+  if (local === "auto") return;
+  if (local) return local;
+  const cfg = selection.schedules?.[store.id];
+  if (cfg?.mode === "rotation" && (cfg.annualTier ?? !common))
+    return store.mediaType === "storbild_led" ? 52 : 12;
+  return common;
+}
+
 function resolveTier(store, automatic, requested, role, rules) {
   const lowerPrice =
     store.hasCommission && role === "sales" && requested > automatic;
@@ -83,21 +102,28 @@ function resolveTier(store, automatic, requested, role, rules) {
   };
 }
 
-function tvPrices(stores, pricing, selection, role) {
+function tvPrices(stores, pricing, selection, role, slice) {
   const { seconds, tierMonths, unitPrices } = selection;
-  const period = tvPeriod(selection);
+  const period =
+    slice?.units != null
+      ? { months: slice.units, tier: slice.tier }
+      : tvPeriod(selection);
   const step = pricing.roundingStep;
   const ranked = stores.map((store) => {
     const { tier, tierWarning } = resolveTier(
       store,
       period.tier,
-      tierMonths,
+      requestedTier(store, selection, tierMonths),
       role,
       pricing.rules,
     );
     const rule = store.priceRule || "Standard";
     const key = `m${tier}`;
     const special = pricing.specialPrices[rule]?.[key];
+    check(
+      special || pricing.standardPrices[key],
+      "Prisbasen saknas för den valda perioden.",
+    );
     const price = durationPrice(
       special ?? pricing.standardPrices[key],
       seconds,
@@ -115,17 +141,14 @@ function tvPrices(stores, pricing, selection, role) {
       basePrice,
       override,
       tierWarning,
+      tier,
       rankPrice: override ?? basePrice,
     };
   });
-  // Högsta pris först, därefter provision och id för stabil mängdrabatt.
-  ranked.sort(
-    (a, b) =>
-      b.rankPrice - a.rankPrice ||
-      Number(b.store.hasCommission) - Number(a.store.hasCommission) ||
-      String(a.store.id).localeCompare(String(b.store.id), "sv"),
-  );
-  return ranked.map(({ store, basePrice, override, tierWarning }, index) => {
+  const ranks = rankedSlots(ranked, slice);
+  ranked.sort((a, b) => ranks.get(a.store.id) - ranks.get(b.store.id));
+  return ranked.map(({ store, basePrice, override, tierWarning, tier }) => {
+    const index = ranks.get(store.id);
     const discounts =
       pricing.multiStoreDiscounts[store.hasCommission ? "prov" : "nonProv"];
     const unitPrice =
@@ -135,7 +158,9 @@ function tvPrices(stores, pricing, selection, role) {
       store,
       basePrice,
       unitPrice,
+      tier,
       tierWarning,
+      gross: (override ?? basePrice) * period.months,
       total: unitPrice * period.months,
     };
   });
@@ -154,8 +179,11 @@ function willysPrices(stores, butiksTv, pricing, selection, role) {
     "Välj hela rikspaketet för Willys.",
   );
   check(
-    Number.isInteger(days) && days > 0 && days <= 366 && !selection.end,
-    "Välj mellan 1 och 366 dagar för rikspaketet.",
+    Number.isInteger(days) &&
+      days > 0 &&
+      days <= maxCampaignDays &&
+      !selection.end,
+    `Välj mellan 1 och ${maxCampaignDays} dagar för rikspaketet.`,
   );
   const price = (key, weekly = false) => {
     const row = pricing.willysRiks[key];
@@ -183,32 +211,49 @@ function willysPrices(stores, butiksTv, pricing, selection, role) {
   }));
 }
 
-function screenPrices(stores, pricing, selection, role) {
-  const { months, weeks, tierMonths, tierWeeks, halfSov, unitPrices } =
-    selection;
-  let packageIndex = 0;
+function screenPrices(stores, pricing, selection, role, slice) {
+  const { months, weeks, tierMonths, tierWeeks, unitPrices } = selection;
+  const factor = (store) => {
+    const ratio = shareRatio(store, selection);
+    return ratio >= 1 ? ratio : ratio * 2 * pricing.storbildHalfSovFactor;
+  };
+  const ranks = rankedSlots(
+    stores
+      .filter((x) => ledTables[x.priceModel] === "eskilstunaLedWeekly")
+      .map((store) => ({ store, rankPrice: factor(store) })),
+    slice,
+    true,
+  );
   return stores.map((store) => {
     const override = unitPrices[store.id];
     if (store.mediaType === "storbild_offert") {
+      const signTotal = selection.signTotals?.[store.id];
+      // The prototype treats a blank or zero sign price as pending.
+      const billableWeeks = Math.max(1, weeks);
+      const total =
+        signTotal ??
+        (override == null ? null : Math.round(override * billableWeeks));
       return {
         store,
         basePrice: null,
-        unitPrice: override ?? null,
-        total: override == null ? null : override * weeks,
+        unitPrice: total
+          ? (override ?? Math.round(total / billableWeeks))
+          : null,
+        total: total || null,
       };
     }
     const golf = store.mediaType === "golftv";
     const table =
       pricing.storbild[golf ? "golfTvMonthly" : ledTables[store.priceModel]];
     check(table, "Pris saknas för en av de valda skärmarna.");
+    const tiers = Object.keys(table).map(Number);
     const nearest = (value) =>
-      Object.keys(table)
-        .map(Number)
-        .findLast((tier) => tier <= value);
+      tiers.findLast((tier) => tier <= value) ??
+      (value != null ? 1 : undefined);
     const { tier, tierWarning } = resolveTier(
       store,
-      nearest(golf ? months : weeks),
-      nearest(golf ? tierMonths : tierWeeks),
+      nearest(golf ? months : (slice?.tier ?? weeks)),
+      nearest(requestedTier(store, selection, golf ? tierMonths : tierWeeks)),
       role,
       pricing.rules,
     );
@@ -217,27 +262,34 @@ function screenPrices(stores, pricing, selection, role) {
     let unitPrice = row;
     if (Array.isArray(row)) {
       // Eskilstunas prislista anger paketets totalpris för varje antal skärmar.
+      const packageIndex = ranks.get(store.id);
       basePrice = row[0];
       unitPrice = row[packageIndex] - (row[packageIndex - 1] ?? 0);
-      packageIndex++;
     }
-    // Prototypen avrundar halv SoV per skylt, även för veckopaket.
-    if (halfSov && !golf) {
-      const half = (value) =>
-        roundTo(
-          value * pricing.storbildHalfSovFactor,
-          pricing.storbildRoundingStep,
-        );
-      basePrice = half(basePrice);
-      unitPrice = half(unitPrice);
+    const scale = factor(store);
+    if (scale !== 1) {
+      basePrice = roundTo(basePrice * scale, pricing.storbildRoundingStep);
+      unitPrice = roundTo(unitPrice * scale, pricing.storbildRoundingStep);
     }
     unitPrice = override ?? unitPrice;
+    let length = slice?.units ?? (golf ? months : weeks);
+    let schedule;
+    if (golf && selection.schedules?.[store.id]) {
+      const range = rangeFor(store.mediaType, selection);
+      const plan = activePlan(range, selection.schedules[store.id]);
+      schedule = { schedule: plan.label, activeDays: plan.count };
+      length *= plan.count / periodDays(range.start, range.end);
+    }
     return {
       store,
       basePrice,
       unitPrice,
+      tier,
       tierWarning,
-      total: unitPrice * (golf ? months : weeks),
+      weekTiers: golf ? undefined : tiers,
+      ...schedule,
+      gross: (override ?? basePrice) * length,
+      total: unitPrice * length,
     };
   });
 }
@@ -259,22 +311,36 @@ function materialOptions(stores, materials, flow, seconds, role) {
         materialForSelection(item.id, stores, seconds, isStaff(role)) ===
           item.id,
     )
-    .map(({ id, name, subtitle, description, price, days }) => ({
-      id,
-      name:
-        id === customFilm
-          ? `Produktion utan besök (${seconds.toLocaleString("sv-SE")} sekunder)`
-          : name,
-      subtitle,
-      description,
-      price,
-      maxCount: flow === "butikstv" ? 10 : 20,
-      days:
-        id === "sb_ready"
-          ? Math.max(days, ...stores.map((s) => s.readyLeadDays ?? 0))
-          : days,
-      requires: requires[id],
-    }));
+    .map(
+      ({
+        id,
+        name,
+        subtitle,
+        description,
+        price,
+        days,
+        salesOnly,
+        adminOnly,
+      }) => ({
+        id,
+        ...(isStaff(role) && (salesOnly || adminOnly)
+          ? { internal: true }
+          : {}),
+        name:
+          id === customFilm
+            ? `Produktion utan besök (${seconds.toLocaleString("sv-SE")} sekunder)`
+            : name,
+        subtitle,
+        description,
+        price,
+        maxCount: flow === "butikstv" ? 10 : 20,
+        days:
+          id === "sb_ready"
+            ? Math.max(days, ...stores.map((s) => s.readyLeadDays ?? 0))
+            : days,
+        requires: requires[id],
+      }),
+    );
 }
 
 function materialCost(options, chosen) {
@@ -330,16 +396,25 @@ function discountAmount(
     const production = campaign.appliesToProduction ? material : 0;
     if (campaign.type === "fixed") {
       const total = Math.min(media + production, Math.round(campaign.value));
-      return { total, media: Math.min(media, total) };
+      const airtime = Math.min(media, total);
+      return {
+        total,
+        media: airtime,
+        commission: Math.max(0, airtime - regular),
+      };
     }
     const factor = Math.min(100, campaign.value) / 100;
     const mediaDiscount = Math.round(media * factor);
     return {
       total: mediaDiscount + Math.round(production * factor),
       media: mediaDiscount,
+      commission:
+        campaign.appliesToCommission && media
+          ? Math.round((mediaDiscount * commission) / media)
+          : 0,
     };
   }
-  if (!discountPct && !discountKr) return { total: 0, media: 0 };
+  if (!discountPct && !discountKr) return { total: 0, media: 0, commission: 0 };
   const admin = role === "admin";
   const cap = admin ? 100 : (pricing.rules?.maxSellerDiscountPct ?? 0);
   const commissionCap = admin
@@ -348,16 +423,60 @@ function discountAmount(
       : 100
     : (pricing.rules?.maxSellerProvDiscountPct ?? 0);
   if (discountKr) {
-    const limit = Math.round(
-      (regular * cap + commission * commissionCap) / 100,
-    );
-    const total = Math.min(discountKr, limit);
-    return { total, media: total };
+    const weight = regular * cap + commission * commissionCap;
+    const total = Math.min(discountKr, Math.round(weight / 100));
+    // Utnyttja först rabattutrymmet på sändning utan provision.
+    return {
+      total,
+      media: total,
+      commission: Math.max(0, total - Math.round((regular * cap) / 100)),
+    };
   }
   const discount = (amount, limit) =>
     Math.round(amount * (Math.min(discountPct, limit) / 100));
-  const total = discount(regular, cap) + discount(commission, commissionCap);
-  return { total, media: total };
+  const commissionDiscount = discount(commission, commissionCap);
+  const total = discount(regular, cap) + commissionDiscount;
+  return { total, media: total, commission: commissionDiscount };
+}
+
+// Fördela avrundningen inom varje grupp så att rader och nettosummor stämmer
+// även för delveckor, dagväxling och rikspaket med många platser.
+function salesBreakdown(lines, items, media, commission, reduction) {
+  function group(hasCommission, amount, discount) {
+    const indices = items.flatMap((item, i) =>
+      item.hasCommission === hasCommission && item.total != null ? [i] : [],
+    );
+    const weight = indices.reduce((sum, i) => sum + lines[i].total, 0);
+    let accrued = 0,
+      allocated = 0,
+      deducted = 0;
+    for (const i of indices) {
+      const row = items[i];
+      const line = lines[i];
+      accrued += line.total;
+      const subtotal = weight ? Math.round((amount * accrued) / weight) : 0;
+      const savings = amount ? Math.round((discount * subtotal) / amount) : 0;
+      row.total = subtotal - allocated;
+      row.volumeDiscount = Math.max(
+        0,
+        Math.round((line.gross ?? line.total) - line.total),
+      );
+      row.salesDiscount = savings - deducted;
+      row.net = row.total - row.salesDiscount;
+      allocated = subtotal;
+      deducted = savings;
+    }
+    return amount - discount;
+  }
+  return {
+    commissionNet: group(true, commission, reduction.commission),
+    regularNet: group(
+      false,
+      media - commission,
+      reduction.media - reduction.commission,
+    ),
+    materialDiscount: reduction.total - reduction.media,
+  };
 }
 
 export function calculateQuote({
@@ -417,7 +536,8 @@ export function calculateQuote({
   )
     check(monthTiers.includes(months));
   if (stores.some((s) => s.mediaType.startsWith("storbild_")))
-    check(Number.isInteger(weeks) && weeks >= 1 && weeks <= 52);
+    screenWeeks(selection);
+  validateOptions(stores, selection, role);
   check(
     Number.isFinite(discountPct) &&
       discountPct >= 0 &&
@@ -456,18 +576,37 @@ export function calculateQuote({
     if (price != null)
       check(role === "admin" && Number.isSafeInteger(price) && price >= 0);
   }
-  const params = { ...selection, unitPrices };
-  const lines = willysDays
-    ? willysPrices(stores, butiksTv, pricing, params, role)
-    : tv
-      ? tvPrices(stores, pricing, params, role)
-      : screenPrices(stores, pricing, params, role);
+  const params = {
+    ...selection,
+    unitPrices,
+    weeks: selection.ledEnd ? screenWeeks(selection) : weeks,
+  };
+  const scheduled = Object.keys(selection.schedules ?? {}).length > 0;
+  let lines, scheduledMonths;
+  if (willysDays) lines = willysPrices(stores, butiksTv, pricing, params, role);
+  else if (!scheduled)
+    lines = (tv ? tvPrices : screenPrices)(stores, pricing, params, role);
+  else {
+    const active = stores.filter(
+      (x) => x.mediaType === "storbild_led" || x.mediaType === "butikstv",
+    );
+    const others = stores.filter((x) => !active.includes(x));
+    const price = (list, slice) =>
+      (tv ? tvPrices : screenPrices)(list, pricing, params, role, slice);
+    if (active.some((x) => selection.schedules[x.id])) {
+      const scheduledPrice = priceScheduled(active, params, price);
+      lines = scheduledPrice.lines;
+      if (tv) scheduledMonths = scheduledPrice.months;
+    } else lines = price(active);
+    if (others.length)
+      lines.push(...screenPrices(others, pricing, params, role));
+  }
   const options = materialOptions(stores, materials, flow, seconds, role);
   const costs = materialCost(options, selection.materials ?? []);
   const material = customMaterial ?? costs.material;
   const amounts = { butikstv: 0, storbild_led: 0, golftv: 0 };
+  const commissionByMedium = { ...amounts };
   let quoteCount = 0;
-  let commission = 0;
   for (const { store, total } of lines) {
     if (total === null) {
       quoteCount++;
@@ -480,12 +619,15 @@ export function calculateQuote({
     const type =
       store.mediaType === "storbild_offert" ? "storbild_led" : store.mediaType;
     amounts[type] += total;
-    if (store.hasCommission) commission += total;
+    if (store.hasCommission) commissionByMedium[type] += total;
   }
-  for (const key of Object.keys(amounts))
+  // Avrunda underlaget per medium på samma sätt som offertens prisrader.
+  let commission = 0;
+  for (const key of Object.keys(amounts)) {
     amounts[key] = Math.round(amounts[key]);
+    commission += Math.round(commissionByMedium[key]);
+  }
   const media = amounts.butikstv + amounts.storbild_led + amounts.golftv;
-  commission = Math.round(commission);
   const reduction = discountAmount(
     pricing,
     selection,
@@ -508,9 +650,24 @@ export function calculateQuote({
     materialOptions: options,
   };
   if (isStaff(role)) {
+    if (scheduledMonths) result.scheduledMonths = scheduledMonths;
     result.mediaDiscount = reduction.media;
     result.items = lines.map(
-      ({ store, basePrice, unitPrice, total, tierWarning }) => ({
+      ({
+        store,
+        basePrice,
+        unitPrice,
+        total,
+        tierWarning,
+        tier,
+        weekTiers,
+        schedule,
+        activeDays,
+      }) => ({
+        tier,
+        ...(weekTiers ? { weekTiers } : {}),
+        schedule,
+        activeDays,
         id: store.id,
         basePrice,
         unitPrice,
@@ -518,6 +675,13 @@ export function calculateQuote({
         total: total === null ? null : Math.round(total),
         tierWarning: Boolean(tierWarning),
       }),
+    );
+    result.breakdown = salesBreakdown(
+      lines,
+      result.items,
+      media,
+      commission,
+      reduction,
     );
   }
   return result;
@@ -527,18 +691,28 @@ export function calculateQuote({
 // selected campaign. Only return aggregate values for the alternatives.
 export function comparePeriods(input, quote) {
   const { stores, pricing, selection } = input;
-  const { willysDays, weeks, months } = selection;
-  if (selection.customTotal != null || quote.quoteCount) return;
+  const { willysDays, months } = selection;
+  const weeks = selection.ledEnd ? screenWeeks(selection) : selection.weeks;
+  if (
+    Object.keys(selection.signTotals ?? {}).length ||
+    selection.customTotal != null ||
+    quote.quoteCount
+  )
+    return;
   const tv = stores[0].mediaType === "butikstv";
   const led = stores.some((s) => s.mediaType.startsWith("storbild_"));
   const indoor = stores.some((s) => s.mediaType === "golftv");
-  const duration = tv
-    ? (willysDays ? tvDays(willysDays) : tvPeriod(selection)).months
-    : months;
   const recalculate = (period) =>
     calculateQuote({
       ...input,
-      selection: { ...selection, end: undefined, ...period },
+      selection: {
+        ...selection,
+        end: undefined,
+        ledEnd: undefined,
+        willysDates: undefined,
+        willysWeeks: undefined,
+        ...period,
+      },
     });
   function rates(q, monthCount, weekCount) {
     if (led && indoor) {
@@ -548,17 +722,17 @@ export function comparePeriods(input, quote) {
         ? Math.max(0, media - (q.mediaDiscount ?? 0)) / media
         : 0;
       return {
-        weekly: Math.round((q.storbild_led / weekCount) * factor),
+        weekly: Math.round((q.storbild_led / Math.max(weekCount, 1)) * factor),
         monthly: Math.round((q.golftv / monthCount) * factor),
       };
     }
     return led
-      ? { weekly: Math.round(q.total / weekCount) }
+      ? { weekly: Math.round(q.total / Math.max(weekCount, 1)) }
       : { monthly: Math.round(q.total / Math.max(monthCount, 1)) };
   }
-  const result = rates(quote, duration, weeks);
-  if (tv && duration < 1) result.shortPeriod = true;
-  if (willysDays > 7 && willysDays < 70) {
+  // Rikspaketet prissätts i dagar. Visa bara ett eventuellt förlängningstips.
+  if (willysDays) {
+    if (willysDays <= 7 || willysDays >= 70) return;
     const days = willysDays < 28 ? 28 : 70;
     const target = recalculate({ willysDays: days });
     const margin = days === 28 ? 0.18 : 0.16;
@@ -566,18 +740,21 @@ export function comparePeriods(input, quote) {
       target.butikstv - quote.butikstv <=
       Math.round(target.butikstv * margin)
     ) {
-      result.willysTip = { days, extraCost: target.total - quote.total };
+      return { willysTip: { days, extraCost: target.total - quote.total } };
     }
+    return;
   }
+  const duration = tv
+    ? (quote.scheduledMonths ?? tvPeriod(selection).months)
+    : months;
+  const result = rates(quote, duration, weeks);
+  if (tv && duration < 1) result.shortPeriod = true;
+  if (Object.keys(selection.schedules ?? {}).length) return result;
   const annualAvailable = tv
-    ? willysDays
-      ? willysDays < 365 && pricing.willysRiks.w10?.weekly
-      : duration < 12 && pricing.standardPrices?.m12
+    ? duration < 12 && pricing.standardPrices?.m12
     : (led && weeks < 52) || (indoor && months < 12);
   if (annualAvailable) {
-    const annual = recalculate(
-      willysDays ? { willysDays: 365 } : { months: 12, weeks: 52 },
-    );
+    const annual = recalculate({ months: 12, weeks: 52 });
     result.annual = { ...rates(annual, 12, 52), total: annual.total };
   }
   return result;

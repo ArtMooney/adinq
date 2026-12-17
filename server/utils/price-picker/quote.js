@@ -32,6 +32,8 @@ export async function validatePickerSelection(
     stores: all,
     pricing,
     materials,
+    binding,
+    partnerEmail,
   } = await loadPicker(db, identity.role, {
     flow,
     ids,
@@ -57,8 +59,20 @@ export async function validatePickerSelection(
     if (compare) quote.comparison = comparePeriods(input, quote);
     quote.periods = campaignPeriods(stores, selection);
     quote.payments = paymentChoices(quote.periods);
+    quote.minimumStart = firstStart(3);
     quote.earliest = firstStart(quote.leadDays);
-    return { db, identity, stores, selection, quote, body };
+    quote.shortLead = quote.periods.some((p) => p.start < quote.earliest);
+    return {
+      db,
+      identity,
+      stores,
+      selection,
+      quote,
+      body,
+      // A proposal with a pending price can only be an enquiry.
+      binding: binding && !quote.quoteCount,
+      partnerEmail,
+    };
   } catch (error) {
     if (error instanceof RangeError)
       throw createError({ statusCode: 400, message: error.message });

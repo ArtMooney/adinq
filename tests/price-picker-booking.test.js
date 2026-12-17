@@ -81,7 +81,7 @@ test("Kontaktuppgifter, medgivande och mottagare valideras före utskick", async
   assert.equal(messages.length, 0);
 });
 
-test("En samtidig förfrågan levereras en gång och kundkvittot innehåller endast fast text och referens", async (t) => {
+test("En samtidig förfrågan levereras en gång och kundkvittot visar kampanj utan privata uppgifter", async (t) => {
   const { request, messages } = setup(t);
   const results = await Promise.allSettled([
     sendBooking(request),
@@ -101,9 +101,11 @@ test("En samtidig förfrågan levereras en gång och kundkvittot innehåller end
   assert.match(messages[0].get("text"), /Bara för mottagaren/);
   assert.equal(messages[1].get("to"), request.contact.email);
   assert.ok(messages[1].get("text").includes(reference));
+  assert.match(messages[1].get("text"), /2 × Paket/);
+  assert.match(messages[1].get("text"), /17 kr/);
   assert.doesNotMatch(
     messages[1].get("text"),
-    /Bara för mottagaren|Butik|Paket|kr|Exempel/,
+    /Bara för mottagaren|Exempel|invoice@example|999999|000-000000/,
   );
   const row = request.db.$client
     .prepare("SELECT * FROM price_picker_requests")

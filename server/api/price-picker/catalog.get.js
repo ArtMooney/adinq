@@ -1,3 +1,4 @@
+import { mailConfig } from "~~/server/utils/price-picker/communication";
 import {
   pickerRequest,
   pickerIdentity,
@@ -7,5 +8,9 @@ import { pickerCatalogue } from "~~/server/utils/price-picker/catalog";
 export default defineEventHandler(async (event) => {
   const db = await pickerRequest(event);
   const identity = await pickerIdentity(event, db);
-  return pickerCatalogue(db, identity);
+  const config = mailConfig(event);
+  return {
+    ...(await pickerCatalogue(db, identity)),
+    turnstileSite: config.pickerTurnstileSite || "",
+  };
 });

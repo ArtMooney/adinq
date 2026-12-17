@@ -6,40 +6,7 @@ import {
 import { pickerHash } from "~~/server/utils/price-picker/hash";
 import { validatePickerSelection } from "~~/server/utils/price-picker/quote";
 
-// Keep only campaign inputs. Contact details, consent and calculated prices
-// never belong in the draft. Staff overrides are bound to that account and role.
-function campaign({ flow, ids, selection }, step, staff) {
-  const fields = ["start", "end", "months", "weeks", "seconds", "willysDays"];
-  if (staff)
-    fields.push(
-      "campaignId",
-      "discountPct",
-      "discountKr",
-      "excludeCommission",
-      "tierMonths",
-      "tierWeeks",
-      "halfSov",
-      "customTotal",
-      "customMaterial",
-      "unitPrices",
-    );
-  const choice = Object.fromEntries(
-    fields
-      .filter((key) => selection[key] != null)
-      .map((key) => [key, selection[key]]),
-  );
-  choice.materials = (selection.materials || []).map(({ id, count }) => ({
-    id,
-    count,
-  }));
-  return {
-    flow,
-    ids,
-    selection: choice,
-    step: [1, 2, 3].includes(step) ? step : 0,
-  };
-}
-
+import { campaign, validUntil } from "~~/server/utils/price-picker/campaign";
 export default defineEventHandler(async (event) => {
   const db = await pickerRequest(event);
   const identity = await pickerIdentity(event, db);
@@ -72,12 +39,18 @@ export default defineEventHandler(async (event) => {
         message: "Utkastet är ogiltigt eller har gått ut.",
       });
     const draft = saved.data.campaign;
-    await validatePickerSelection(db, identity, draft);
+    const { quote } = await validatePickerSelection(db, identity, draft);
+    if (!quote.payments.includes(draft.payment)) delete draft.payment;
+    if (draft.until && !validUntil(draft.until)) draft.until = "";
     return draft;
   }
   if (body?.action !== "save") throw createError({ statusCode: 400 });
-  await validatePickerSelection(db, identity, body);
-  const draft = campaign(body, body.step, identity.role !== "customer");
+  const { quote } = await validatePickerSelection(db, identity, body);
+  const staff = identity.role !== "customer";
+  const draft = campaign(body, body.step, staff);
+  if (quote.payments.includes(body.payment)) draft.payment = body.payment;
+  if (staff && body.until !== undefined)
+    draft.until = validUntil(body.until) ? body.until : "";
   await updateSession(event, config, { campaign: draft });
   return {
     token: await sealSession(event, config),

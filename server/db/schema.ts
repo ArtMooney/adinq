@@ -221,6 +221,10 @@ export const price_picker_settings = sqliteTable("price_picker_settings", {
   commissionTier: text("commission_tier"),
   butikstvImage: text("butikstv_image"),
   storbildImage: text("storbild_image"),
+  bookingMode: text("booking_mode")
+    .notNull()
+    .default("Icke bindande förfrågan"),
+  partnerEmail: text("partner_email"),
 });
 
 export const price_picker_images = sqliteTable("price_picker_images", {
@@ -235,3 +239,23 @@ export const price_picker_requests = sqliteTable("price_picker_requests", {
   fingerprint: text("fingerprint").notNull(),
   createdAt: integer("created_at").notNull(),
 });
+
+// Only sealed content is persisted. The original link token stays with the recipient.
+export const price_picker_offers = sqliteTable("price_picker_offers", {
+  tokenHash: text("token_hash").primaryKey(),
+  sealed: text("sealed").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+});
+export const price_picker_sign_history = sqliteTable(
+  "price_picker_sign_history",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    staffKey: text("staff_key").notNull(),
+    location: text("location").notNull(),
+    amount: integer("amount").notNull(),
+    mode: text("mode").notNull(),
+    percent: real("percent"),
+    weeks: real("weeks"),
+    savedAt: integer("saved_at").notNull(),
+  },
+);

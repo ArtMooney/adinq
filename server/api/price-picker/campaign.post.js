@@ -1,0 +1,250 @@
+import {
+  pickerIdentity,
+  pickerRequest,
+} from "~~/server/utils/price-picker/access";
+import { validatePickerSelection } from "~~/server/utils/price-picker/quote";
+import {
+  makeShare,
+  openShare,
+  createOffer,
+  previewOffer,
+  openOffer,
+  offerUrl,
+} from "~~/server/utils/price-picker/offers";
+import {
+  clientIp,
+  mailConfig,
+  sellerContact,
+  validAddress,
+  requireDelivery,
+  safeField,
+  verifyChallenge,
+} from "~~/server/utils/price-picker/communication";
+import { validLeadTime } from "~~/server/utils/price-picker/periods";
+import { reserveRequest } from "~~/server/utils/price-picker/booking";
+import { campaignText } from "#shared/price-picker/document.js";
+import { isPartner } from "#shared/price-picker/schedule.js";
+import { pickerHash } from "~~/server/utils/price-picker/hash";
+
+export default defineEventHandler(async (event) => {
+  const db = await pickerRequest(event);
+  const config = mailConfig(event);
+  const body = await readBody(event);
+  const identity = sellerContact(
+    await pickerIdentity(event, db),
+    body?.sellerPhone,
+  );
+  const action = body?.action;
+  if (action === "openShare") return openShare(event, db, config, body.token);
+  if (action === "openOffer") {
+    const offer = await openOffer(event, db, config, body.token);
+    return { ...offer.view, canRequest: validLeadTime(offer.quote) };
+  }
+  if (
+    ![
+      "share",
+      "emailShare",
+      "offer",
+      "previewOffer",
+      "emailOffer",
+      "advice",
+      "partner",
+      "production",
+    ].includes(action)
+  )
+    throw createError({ statusCode: 400 });
+  if (
+    ["offer", "previewOffer", "emailOffer", "partner", "production"].includes(
+      action,
+    ) &&
+    identity.role === "customer"
+  )
+    throw createError({ statusCode: 403 });
+  const reserve = async (key, total) =>
+    reserveRequest(
+      db,
+      config.cmsSessionPassword,
+      await pickerHash(
+        (action === "offer" ? identity.email : clientIp(event)) + ":" + action,
+      ),
+      action + ":" + key,
+      total,
+      action === "offer" ? 30 : 3,
+    );
+  if (action === "advice" || action === "emailShare") {
+    if (body.website || !validAddress(body.email))
+      throw createError({
+        statusCode: 400,
+        message: "Kontrollera din e-postadress.",
+      });
+    const advice = action === "advice";
+    if (!advice && identity.role !== "customer")
+      throw createError({ statusCode: 403 });
+    const selected = !advice || body.ids?.length;
+    const request = selected
+      ? await validatePickerSelection(db, identity, body)
+      : null;
+    if (request && body.expectedTotal !== request.quote.total)
+      throw createError({
+        statusCode: 409,
+        message: "Priset har ändrats. Uppdatera kalkylen.",
+      });
+    const name = advice ? safeField(body.name, 100, true) : null;
+    const question = advice ? safeField(body.question ?? "", 500) : null;
+    await verifyChallenge(event, body.challenge, config);
+    const ref = await reserve(
+      body.email.toLowerCase(),
+      advice ? (request?.quote.total ?? 0) : "share",
+    );
+    if (advice) {
+      await requireDelivery(
+        config,
+        config.emailTo,
+        "Rådgivning · " + ref,
+        [
+          name,
+          body.email,
+          question || "Jag vill ha hjälp med mitt kampanjval.",
+          request
+            ? campaignText(request)
+            : "Jag behöver hjälp att välja platser och period.",
+        ].join("\n"),
+      );
+    } else {
+      // Only a server-generated public selection may be emailed. No message,
+      // subject or URL supplied by the visitor is forwarded to the recipient.
+      const { url } = await makeShare(event, config, request);
+      await requireDelivery(
+        config,
+        body.email,
+        "ADinQ · Kampanjval",
+        [
+          campaignText(request),
+          "Öppna kampanjvalet inom 30 dagar",
+          url,
+          "Priset räknas om när du öppnar länken. Ingen bokning har gjorts.",
+        ].join("\n\n"),
+      );
+    }
+    return { reference: ref };
+  }
+  if (action === "emailOffer") {
+    const offer = await openOffer(event, db, config, body.token);
+    if (
+      offer.identity.email !== identity.email ||
+      offer.identity.role !== identity.role
+    )
+      throw createError({ statusCode: 403 });
+    if (!validAddress(body.email))
+      throw createError({
+        statusCode: 400,
+        message: "Kontrollera kundens e-postadress.",
+      });
+    await reserve(body.email.toLowerCase(), offer.offerRef);
+    await requireDelivery(
+      config,
+      body.email,
+      "ADinQ · Offert " + offer.offerRef,
+      offer.view.document +
+        "\n\nÖppna offerten\n" +
+        offerUrl(event, config, body.token),
+    );
+    return { ok: true };
+  }
+  const request = await validatePickerSelection(
+    db,
+    identity,
+    body,
+    action === "previewOffer" || action === "offer",
+  );
+  const { selection, stores, quote } = request;
+  if (action === "share") return makeShare(event, config, request);
+  if (body.expectedTotal !== quote.total)
+    throw createError({
+      statusCode: 409,
+      message: "Priset har ändrats. Uppdatera kalkylen.",
+    });
+  if (action === "previewOffer") return previewOffer(request);
+  if (action === "offer") {
+    if (!selection.materials?.length || !validLeadTime(quote))
+      throw createError({
+        statusCode: 400,
+        message: "Kontrollera pris, material och startdatum.",
+      });
+    await reserve(identity.email, crypto.randomUUID());
+    return createOffer(event, config, request);
+  }
+  if (action === "production") {
+    if (
+      !selection.materials?.some((m) =>
+        ["prod_portalen", "sb_portalen"].includes(m.id),
+      )
+    )
+      throw createError({ statusCode: 403 });
+    if (
+      typeof body.script !== "string" ||
+      !body.script.trim() ||
+      body.script.length > 4000
+    )
+      throw createError({
+        statusCode: 400,
+        message: "Kontrollera manus och materiallänkar.",
+      });
+    const ref = await reserve(identity.email, await pickerHash(body.script));
+    await requireDelivery(
+      config,
+      "produktion@adinq.se",
+      "Portalen · Material " + ref,
+      [
+        identity.name,
+        identity.email,
+        identity.phone,
+        ...quote.periods.map((p) => p.label + " · " + p.start + " – " + p.end),
+        selection.seconds ? selection.seconds + " sekunder" : null,
+        stores.map((s) => s.name).join(", "),
+        body.script.trim(),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+    return { reference: ref };
+  }
+  if (action === "partner") {
+    const places = stores.filter(isPartner);
+    if (!places.length || body.flow !== "butikstv")
+      throw createError({ statusCode: 400 });
+    if (!request.partnerEmail)
+      throw createError({
+        statusCode: 503,
+        message: "Förfrågningar till Power Pictures är avstängda i CMS.",
+      });
+    const lines = places.map((s) =>
+      [s.name, s.city, quote.items.find((i) => i.id === s.id)?.schedule]
+        .filter(Boolean)
+        .join(" · "),
+    );
+    const period = quote.periods[0];
+    await reserve(
+      identity.email,
+      await pickerHash(JSON.stringify([lines, period, selection.seconds])),
+    );
+    await requireDelivery(
+      config,
+      request.partnerEmail,
+      "ADinQ · Förfrågan om ledigt utrymme",
+      [
+        "Hej!",
+        "Kan ni bekräfta tillgänglighet för följande platser?",
+        ...lines,
+        period.start + " – " + period.end,
+        selection.seconds + " sekunder",
+        "Återkom gärna till " +
+          [identity.name, identity.email, identity.phone]
+            .filter(Boolean)
+            .join(" · "),
+      ].join("\n"),
+    );
+    return { ok: true };
+  }
+  throw createError({ statusCode: 400 });
+});

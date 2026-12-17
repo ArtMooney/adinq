@@ -1,6 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { campaignEnd, moveCampaignStart } from "../app/utils/pricePicker.js";
+import {
+  calendarWeeks,
+  campaignEnd,
+  distributeSchedules,
+  moveCampaignStart,
+  nextStorePeriod,
+  parseCampaignDate,
+  periodLength,
+  removeSchedules,
+  scheduleGrids,
+} from "../app/utils/pricePicker.js";
+import {
+  companyFields,
+  organizationNumber,
+} from "../shared/price-picker/contact.js";
+import {
+  periodOverview,
+  scheduleRows,
+} from "../shared/price-picker/schedule.js";
+import {
+  offerDocument,
+  bookingText,
+  portalGuide,
+} from "../shared/price-picker/document.js";
 import { materialForSelection } from "../shared/price-picker/materials.js";
 import {
   calculateQuote,
@@ -89,6 +112,7 @@ test("Publika svar innehåller bara summerade priser och tillåtna material", ()
   );
   assert.equal("items" in result, false);
   assert.equal("mediaDiscount" in result, false);
+  assert.equal("breakdown" in result, false);
   for (const selection of [
     { discountPct: 1 },
     { discountKr: 1 },
@@ -264,6 +288,15 @@ test("Storbild använder paketdifferenser, lokala veckonivåer och separata mån
   const boras = { ...led, id: "g", priceModel: "LED Vecka (Borås)" };
   const golf = { id: "h", mediaType: "golftv" };
   const result = quote([led, second, boras, golf], { weeks: 11, months: 3 });
+  const staff = quote([led, boras], { weeks: 11 }, "sales");
+  assert.deepEqual(
+    staff.items.map((row) => row.weekTiers),
+    [
+      [1, 4],
+      [1, 10],
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(result), /weekTiers/);
   assert.equal(result.storbild_led, 583);
   assert.equal(result.golftv, 69);
   assert.equal(
@@ -401,6 +434,87 @@ test("LED och inomhus jämförs separat och helår ger samma total som 52 veckor
   }
 });
 
+test("Anpassade scheman visar enhetspriset utan årsjämförelse och räknar överlapp bara en gång", () => {
+  const start = "2027-01-01";
+  const periods = (start, end) => ({
+    mode: "periods",
+    periods: [{ start, end }],
+  });
+  const input = {
+    pricing,
+    role: "sales",
+    stores: [tv, { ...tv, id: "x" }],
+    selection: {
+      start,
+      months: 12,
+      seconds: 10,
+      schedules: {
+        a: periods(start, "2027-02-28"),
+        x: periods("2027-02-01", "2027-03-31"),
+      },
+    },
+  };
+  const q = calculateQuote(input);
+  assert.deepEqual(comparePeriods(input, q), {
+    monthly: Math.round(q.total / 3),
+  });
+  const screen = {
+    pricing,
+    role: "sales",
+    stores: [led],
+    selection: {
+      start,
+      weeks: 4,
+      schedules: { b: { mode: "interval", every: 2, offset: 0 } },
+    },
+  };
+  assert.deepEqual(comparePeriods(screen, calculateQuote(screen)), {
+    weekly: 12,
+  });
+});
+
+test("Kundofferten specificerar medier, enhetspriser och helår utan att röja ett ersatt pris", () => {
+  const input = {
+    stores: [led, { id: "g", mediaType: "golftv" }],
+    pricing,
+    role: "admin",
+    selection: { start: "2027-01-01", weeks: 4, months: 3 },
+  };
+  const document = (input) => {
+    const q = calculateQuote(input);
+    q.comparison = comparePeriods(input, q);
+    q.periods = campaignPeriods(input.stores, input.selection);
+    return offerDocument(
+      { ...input, quote: q },
+      {
+        ref: "TEST",
+        customer: {},
+        seller: { name: "Säljare" },
+      },
+    );
+  };
+  const text = document(input);
+  assert.match(text, /Sändningstid Storbild LED · 96 kr/);
+  assert.match(text, /Sändningstid Inomhusskärm · 69 kr/);
+  assert.match(text, /Jämförelsepris · 24 kr\/vecka \+ 23 kr\/månad/);
+  assert.match(text, /Helår · 24 kr\/vecka \+ 23 kr\/månad · 1\s524 kr\/år/);
+  const fixed = document({
+    ...input,
+    selection: { ...input.selection, customTotal: 125 },
+  });
+  assert.match(fixed, /125 kr/);
+  assert.doesNotMatch(fixed, /Sändningstid|Jämförelsepris|Helår|96 kr|69 kr/);
+  const signs = document({
+    ...input,
+    stores: [led, offer],
+    selection: { ...input.selection, signTotals: { d: 60 } },
+  });
+  assert.match(signs, /Sändningstid Storbild LED · 96 kr/);
+  assert.match(signs, /Storbild på offert · 60 kr/);
+  assert.match(signs, /Summa exkl. moms 156 kr/);
+  assert.doesNotMatch(signs, /Prissätts separat|Helår/);
+});
+
 test("En kampanj som även rabatterar produktion fördelar bara medierabatten på de två enhetspriserna", () => {
   const input = {
     stores: [led, { id: "g", mediaType: "golftv" }],
@@ -441,13 +555,20 @@ test("Willystips ges vid 18 respektive 16 procent och följer priset efter rabat
     w10: { len10: 500, weekly: { len10: 50 } },
   };
   const stores = [{ ...tv, chain: "Willys" }];
-  const compare = (days) => {
+  const compare = (days, dates) => {
     const input = {
       stores,
       butiksTv: stores,
       pricing: { ...pricing, willysRiks },
       role: "sales",
-      selection: { seconds: 10, willysDays: days, discountPct: 5 },
+      selection: {
+        seconds: 10,
+        willysDays: days,
+        discountPct: 5,
+        ...(dates
+          ? { start: dates[0], willysDates: dates, willysWeeks: false }
+          : {}),
+      },
     };
     const current = calculateQuote(input);
     return { ...comparePeriods(input, current), total: current.total };
@@ -465,7 +586,19 @@ test("Willystips ges vid 18 respektive 16 procent och följer priset efter rabat
   });
   assert.deepEqual(compare(60).willysTip, { days: 70, extraCost: 0 });
   assert.equal(compare(70).willysTip, undefined);
-  assert.equal(compare(42).annual.total, compare(365).total);
+  assert.equal(compare(42).annual, undefined);
+  for (const days of [1, 17, 28, 42, 70]) {
+    assert.equal(compare(days).monthly, undefined);
+    assert.equal(compare(days).shortPeriod, undefined);
+  }
+  assert.equal(
+    compare(400).total,
+    Math.round((400 / 7) * 50) - Math.round(Math.round((400 / 7) * 50) * 0.05),
+  );
+  const dates = Array.from({ length: 26 }, (_, i) =>
+    campaignEnd("2027-01-01", 2 * i + 1),
+  );
+  assert.deepEqual(compare(26, dates).willysTip, { days: 28, extraCost: 0 });
 });
 
 test("Rikspaketet kräver alla synliga Willys och stannar vid nästa prisnivå", () => {
@@ -494,7 +627,7 @@ test("Rikspaketet kräver alla synliga Willys och stannar vid nästa prisnivå",
     RangeError,
   );
   assert.throws(
-    () => quote(selected, { willysDays: 367 }, "customer", options),
+    () => quote(selected, { willysDays: 3661 }, "customer", options),
     RangeError,
   );
   assert.equal(
@@ -525,7 +658,8 @@ test("Kampanjens slutdatum hanterar månadsskiften, skottår och helger", () => 
   assert.equal(firstStart(0, "2027-01-01"), "2027-01-06");
   assert.equal(firstStart(6, "2027-01-01"), "2027-01-11");
   assert.equal(periodDays("2028-01-01", "2028-12-31"), 366);
-  assert.throws(() => periodDays("2028-01-01", "2029-01-01"), RangeError);
+  assert.equal(periodDays("2028-01-01", "2029-01-01"), 367);
+  assert.throws(() => periodDays("2028-01-01", "2040-01-01"), RangeError);
   assert.throws(() => periodDays("2028-01-04", "2028-01-02"), RangeError);
   assert.throws(() => periodDays("2027-02-29", "2027-03-01"), RangeError);
 });
@@ -552,4 +686,854 @@ test("Betalningsalternativ utgår från den längsta valda perioden", () => {
     paymentChoices(campaignPeriods([tv], { start, willysDays: 36 })),
     ["Förskott", "Månadsvis"],
   );
+});
+
+test("Prisbas per plats följer provisionsregler. Schema, prisbas och skyltandel kräver rätt roll", () => {
+  assert.equal(quote([internal], { tiers: { c: 12 } }, "sales").total, 71);
+  assert.equal(quote([tv], { tiers: { a: 12 } }, "sales").total, 41);
+  for (const options of [
+    { tiers: { a: 12 } },
+    { schedules: { a: { mode: "interval", every: 2, offset: 0 } } },
+    { discountLabel: "Exempel" },
+  ]) {
+    assert.throws(() => quote([tv], options), RangeError);
+  }
+  assert.throws(() => quote([led], { shares: { b: "quarter" } }), RangeError);
+  assert.throws(() => quote([tv], { tiers: { c: 12 } }, "sales"), RangeError);
+  assert.throws(
+    () => quote([led], { signTotals: { b: 1 } }, "sales"),
+    RangeError,
+  );
+  assert.equal(quote([tv], { slice: { units: 0, tier: 12 } }).total, 71);
+});
+test("Dagväxling räknas som en plats och perioder utan överlapp får ingen samtidig mängdrabatt", () => {
+  const start = "2030-01-01",
+    second = { ...tv, id: "e" };
+  const schedules = {
+    a: { mode: "rotation", group: "one", every: 2, offset: 0 },
+    e: { mode: "rotation", group: "one", every: 2, offset: 1 },
+  };
+  const result = quote([tv, second], { start, schedules }, "sales");
+  assert.equal(result.total, 41);
+  assert.deepEqual(
+    result.items.map((x) => x.tier),
+    [12, 12],
+  );
+  assert.equal(
+    quote([tv, second], { start, schedules, tierMonths: 1 }, "sales").total,
+    71,
+  );
+  assert.equal(
+    quote(
+      [tv, second],
+      { start, schedules, tiers: { a: "auto", e: "auto" } },
+      "sales",
+    ).total,
+    71,
+  );
+  assert.deepEqual(
+    result.items.map((r) => r.activeDays),
+    [16, 15],
+  );
+  assert.throws(
+    () => quote([tv], { start, schedules: { a: schedules.a } }, "sales"),
+    RangeError,
+  );
+  const periods = (start, end) => ({
+    mode: "periods",
+    periods: [{ start, end }],
+  });
+  const january = periods(start, "2030-01-31"),
+    february = periods("2030-02-01", "2030-02-28");
+  assert.equal(
+    quote(
+      [tv, second],
+      { start, schedules: { a: january, e: february } },
+      "sales",
+    ).total,
+    142,
+  );
+  assert.equal(
+    quote(
+      [tv, second],
+      { start, schedules: { a: january, e: january } },
+      "sales",
+    ).total,
+    119,
+  );
+  assert.equal(
+    quote(
+      [tv],
+      {
+        start,
+        schedules: {
+          a: { ...january, periods: [...january.periods, ...january.periods] },
+        },
+      },
+      "sales",
+    ).total,
+    71,
+  );
+});
+test("Veckodagar, kalender och intervall räknar bara aktiva dagar", () => {
+  const start = "2030-01-01";
+  for (const cfg of [
+    {
+      mode: "dates",
+      dates: ["2030-01-05", "2030-01-12", "2030-01-19", "2030-01-26"],
+    },
+    { mode: "weekdays", weekdays: [6] },
+    { mode: "interval", every: 7, offset: 4 },
+  ]) {
+    const result = quote([tv], { start, schedules: { a: cfg } }, "sales");
+    assert.equal(result.items[0].activeDays, 4);
+    assert.equal(result.total, Math.round((71 * 4) / 31));
+  }
+  for (const cfg of [
+    { mode: "interval", every: 0, offset: 0 },
+    { mode: "dates", dates: [start, start] },
+    { mode: "dates", dates: ["2031-02-29"] },
+    { mode: "weekdays", weekdays: [] },
+    { mode: "periods", periods: [{ start, end: "2029-01-02" }] },
+  ])
+    assert.throws(
+      () => quote([tv], { start, schedules: { a: cfg } }, "sales"),
+      RangeError,
+    );
+});
+test("Willys visar hela ISO-veckor med rätt veckonummer vid årsskiften", () => {
+  const december = ["2026-12-27", "2026-12-31"];
+  const january = ["2027-01-01", "2027-01-12"];
+  const weeks = [
+    { number: 53, start: "2026-12-28", end: "2027-01-03" },
+    { number: 1, start: "2027-01-04", end: "2027-01-10" },
+  ];
+  assert.deepEqual(calendarWeeks(december, december[0], january[1]), [
+    weeks[0],
+  ]);
+  assert.deepEqual(calendarWeeks(january, december[0], january[1]), weeks);
+  assert.deepEqual(calendarWeeks(january, january[0], january[1]), [weeks[1]]);
+  assert.deepEqual(calendarWeeks([], "", ""), []);
+});
+test("Lediga dagar i Willys påverkar inte priset. Datum måste vara unika och veckor kompletta", () => {
+  const stores = [{ ...tv, chain: "Willys" }],
+    start = "2030-01-01";
+  const config = {
+    butiksTv: stores,
+    pricing: {
+      ...pricing,
+      willysRiks: { d1: { len10: 90 }, d2: { len10: 125 } },
+    },
+  };
+  const options = { willysDays: 2, willysDates: [start, "2030-03-01"], start };
+  assert.equal(quote(stores, options, "customer", config).total, 125);
+  assert.equal(campaignPeriods(stores, options)[0].end, "2030-03-01");
+  for (const bad of [
+    { willysWeeks: true },
+    { willysDates: [start, start] },
+    { willysDays: 1 },
+  ]) {
+    assert.throws(
+      () => quote(stores, { ...options, ...bad }, "customer", config),
+      RangeError,
+    );
+  }
+});
+test("Skärmar med kort period, separata starter, viktad visningsandel och fast skyltpris", () => {
+  const start = "2030-01-01",
+    indoorStart = "2030-02-01",
+    ledEnd = "2030-01-03";
+  const a = { ...led, spotLength: 10, loopSeconds: 100 },
+    second = { ...a, id: "e" },
+    golf = { id: "g", mediaType: "golftv" };
+  assert.equal(quote([a], { start, ledEnd }).total, Math.round((3 * 29) / 7));
+  assert.equal(quote([a], { shares: { b: "double" } }, "sales").total, 58);
+  assert.equal(
+    quote([a], { shares: { b: 2.5 } }, "sales").total,
+    Math.round(29 * 0.25 * 2 * 0.73),
+  );
+  assert.equal(
+    quote([a, second], { shares: { b: "quarter" } }, "sales").total,
+    29 + Math.round(18 * 0.25 * 2 * 0.73),
+  );
+  assert.throws(() => quote([a], { shares: { b: 51 } }, "sales"), RangeError);
+  assert.equal(
+    quote([offer], { weeks: 4, signTotals: { d: 123 } }, "admin").total,
+    123,
+  );
+  assert.throws(
+    () =>
+      quote(
+        [offer],
+        { signTotals: { d: 123 }, unitPrices: { d: 50 } },
+        "admin",
+      ),
+    RangeError,
+  );
+  assert.deepEqual(
+    campaignPeriods([a, golf], { start, ledEnd, months: 1, indoorStart }).map(
+      (p) => [p.start, p.end],
+    ),
+    [
+      [start, ledEnd],
+      [indoorStart, "2030-02-28"],
+    ],
+  );
+});
+
+test("Dagväxling ger årsbas för LED och respekterar provisionsregler för butiker", () => {
+  const start = "2030-01-01";
+  const schedules = (a, b) => ({
+    [a]: { mode: "rotation", group: "pair", every: 2, offset: 0 },
+    [b]: { mode: "rotation", group: "pair", every: 2, offset: 1 },
+  });
+  const screens = [led, { ...led, id: "second" }],
+    options = { start, weeks: 4, schedules: schedules("b", "second") };
+  const price = {
+    ...pricing,
+    storbild: {
+      ...pricing.storbild,
+      eskilstunaLedWeekly: {
+        ...pricing.storbild.eskilstunaLedWeekly,
+        52: [10, 16],
+      },
+    },
+  };
+  const result = quote(screens, options, "sales", { pricing: price });
+  assert.equal(result.total, 40);
+  assert.equal(
+    quote(screens, { ...options, tierWeeks: 4 }, "sales", { pricing: price })
+      .total,
+    96,
+  );
+  const rotated = distributeSchedules(screens, options, "rotation");
+  const changed = { ...options, schedules: rotated, tierWeeks: 4 };
+  assert.equal(quote(screens, changed, "sales", { pricing: price }).total, 40);
+  assert.equal(
+    quote(screens, { ...changed, tiers: { b: 4, second: "auto" } }, "sales", {
+      pricing: price,
+    }).total,
+    96,
+  );
+  const preset = distributeSchedules(screens, changed, "rotation");
+  assert.equal(
+    quote(screens, { ...changed, schedules: preset }, "sales", {
+      pricing: price,
+    }).total,
+    96,
+  );
+  removeSchedules(rotated, ["b"]);
+  assert.deepEqual(rotated, {});
+  assert.equal(quote(screens, changed, "sales", { pricing: price }).total, 160);
+  const mixed = quote(
+    [tv, internal],
+    { start, schedules: schedules("a", "c") },
+    "sales",
+  );
+  assert.equal(mixed.items.find((x) => x.id === "c").tier, 1);
+  assert.equal(mixed.items.find((x) => x.id === "a").tier, 12);
+});
+test("Dagväxling sparar årsbas per plats och respekterar provisionsvillkor efter byte av gemensam prisbas", () => {
+  const stores = [tv, internal, { ...tv, id: "own" }];
+  const s = { start: "2030-01-01", months: 1, tiers: { own: 3 } };
+  const schedules = distributeSchedules(stores, s, "rotation");
+  assert.equal(schedules.own.annualTier, false);
+  const selection = { ...s, schedules, tierMonths: 6 };
+  const result = quote(stores, selection, "sales");
+  const tiers = Object.fromEntries(
+    result.items.map((row) => [row.id, row.tier]),
+  );
+  assert.deepEqual(tiers, { a: 12, c: 1, own: 3 });
+  const warning = quote(stores, selection, "sales", {
+    pricing: {
+      ...pricing,
+      rules: { ...pricing.rules, allowSellerProvTierOverride: "warn" },
+    },
+  }).items.find((row) => row.id === "c");
+  assert.equal(warning.tier, 12);
+  assert.equal(warning.tierWarning, true);
+  assert.throws(() => quote(stores, selection), RangeError);
+  schedules.a.annualTier = "false";
+  assert.throws(() => quote(stores, selection, "sales"), RangeError);
+});
+test("Nästa delperiod ger 28 dagars uppehåll och fyra LED-veckor eller 60 dagars uppehåll och tre månader", () => {
+  const next = nextStorePeriod("storbild_led", "2027-01-28");
+  assert.deepEqual(next, { start: "2027-02-26", end: "2027-03-25" });
+  const start = "2027-01-01";
+  const periods = [{ start, end: "2027-01-28" }, next];
+  const selection = {
+    start,
+    weeks: 4,
+    schedules: { b: { mode: "periods", periods } },
+  };
+  assert.equal(quote([led], selection, "sales").items[0].activeDays, 56);
+  for (const type of ["butikstv", "golftv"])
+    assert.deepEqual(nextStorePeriod(type, "2026-09-30"), {
+      start: "2026-11-30",
+      end: "2027-02-28",
+    });
+  assert.throws(() => nextStorePeriod("butikstv", ""), RangeError);
+});
+test("Fakturering räknar överlappande etapper en gång och bortser från uppehåll", () => {
+  const start = "2030-01-01";
+  const a = {
+    mode: "periods",
+    periods: [
+      { start, end: "2030-01-07" },
+      { start: "2030-04-01", end: "2030-04-07" },
+    ],
+  };
+  const b = { mode: "periods", periods: [{ start, end: "2030-01-21" }] };
+  const periods = campaignPeriods([tv, { ...tv, id: "e" }], {
+    start,
+    months: 3,
+    schedules: { a, e: b },
+  });
+  assert.equal(periods[0].activeDays, 28);
+  assert.equal(periodLength(periods[0]), 28);
+  assert.deepEqual(paymentChoices(periods), ["Förskott"]);
+  assert.ok(
+    paymentChoices(campaignPeriods([offer], { start, weeks: 1 })).includes(
+      "Årsvis",
+    ),
+  );
+  assert.deepEqual(
+    paymentChoices(campaignPeriods([led, offer], { start, weeks: 1 })),
+    ["Förskott"],
+  );
+});
+
+test("Datum kan skrivas kompakt och i kalenderformat, även över skottdagen", () => {
+  for (const d of [
+    "280229",
+    "20280229",
+    "2028-02-29",
+    "28/2/2028",
+    "29.02.2028",
+    "  28-02-29 ",
+  ])
+    assert.equal(
+      parseCampaignDate(d),
+      d === "28/2/2028" ? "2028-02-28" : "2028-02-29",
+    );
+  assert.equal(parseCampaignDate("1/3/28"), "2028-03-01");
+  for (const d of [
+    "",
+    "0",
+    "20290229",
+    "270231",
+    "2028-13-31",
+    "2028-02-00",
+    "2028-1-2x",
+  ])
+    assert.equal(parseCampaignDate(d), "");
+  assert.equal(campaignEnd(parseCampaignDate("280228"), 3), "2028-03-01");
+});
+test("Kontrollsiffra och uppgifter vid byte av medium", () => {
+  for (const number of ["9999999999", "999999-9999", "16999999-9999"])
+    assert.equal(organizationNumber(number), "9999999999");
+  for (const number of ["999999-9998", "0000000000", "999999", "x9999999999"])
+    assert.equal(organizationNumber(number), null);
+  const fields = {
+    company: "Exempel",
+    name: "Namn",
+    invoiceEmail: "exempel@example.org",
+    orgNr: "999999-9999",
+    reference: "Ref",
+  };
+  assert.deepEqual(
+    companyFields({
+      ...fields,
+      notes: "Privat",
+      accepted: true,
+      authorized: true,
+      terms: true,
+      payment: "Årsvis",
+      challenge: "token",
+      website: "",
+    }),
+    fields,
+  );
+});
+test("Säljaren kan kombinera längder men kunden får bara matchande produktion", () => {
+  assert.equal(
+    materialForSelection("prod_10", [tv], 15, true, true),
+    "prod_15_20",
+  );
+  assert.equal(
+    materialForSelection("prod_10", [tv], 15, true, false),
+    "prod_10",
+  );
+  assert.equal(
+    materialForSelection("prod_10", [tv], 15, false, false),
+    "prod_15_20",
+  );
+  assert.equal(
+    materialForSelection(
+      "prod_visit",
+      [{ ...tv, region: "Gävleborg" }],
+      15,
+      true,
+      true,
+    ),
+    "prod_visit",
+  );
+  assert.equal(
+    materialForSelection(
+      "prod_visit",
+      [{ ...tv, region: "Gävleborg" }],
+      15,
+      false,
+    ),
+    null,
+  );
+});
+test("Om en plats tas bort fortsätter dagväxlingen i samma ordning", () => {
+  const rotate = (offset) => ({
+    mode: "rotation",
+    group: "first",
+    every: 3,
+    offset,
+  });
+  const schedules = {
+    a: rotate(0),
+    c: rotate(2),
+    b: rotate(1),
+    other: { mode: "weekdays", weekdays: [1] },
+  };
+  removeSchedules(schedules, ["b"]);
+  assert.deepEqual([schedules.a.offset, schedules.c.offset], [0, 1]);
+  assert.equal(schedules.a.every, 2);
+  assert.equal(schedules.c.every, 2);
+  removeSchedules(schedules, ["a"]);
+  assert.deepEqual(schedules, { other: { mode: "weekdays", weekdays: [1] } });
+});
+test("En blandad följd delar ett gemensamt år med LED först, oavsett katalogordning", () => {
+  const indoor = { id: "g", mediaType: "golftv", hasCommission: true };
+  const stores = [indoor, { ...led, hasCommission: true }];
+  const selection = { start: "2027-01-01", months: 12, weeks: 12 };
+  const schedules = distributeSchedules(stores, selection, "periods");
+  assert.deepEqual(schedules.b.periods, [
+    { start: "2027-01-01", end: "2027-07-02" },
+  ]);
+  assert.deepEqual(schedules.g.periods, [
+    { start: "2027-07-03", end: "2027-12-31" },
+  ]);
+  const q = quote(stores, { ...selection, schedules }, "sales", {
+    pricing: {
+      ...pricing,
+      storbild: { ...pricing.storbild, eskilstunaLedWeekly: { 26: [26] } },
+    },
+  });
+  assert.deepEqual(
+    q.items.map((r) => [r.id, r.activeDays]),
+    [
+      ["b", 183],
+      ["g", 182],
+    ],
+  );
+  assert.equal(
+    q.total,
+    Math.round((26 * 183) / 7) + Math.round((23 * 12 * 182) / 365),
+  );
+  assert.equal(q.breakdown.commissionNet, q.total);
+  assert.equal(q.breakdown.regularNet, 0);
+  assert.equal(q.items[0].net, q.storbild_led);
+  assert.equal(q.items[1].net, q.golftv);
+  const leap = distributeSchedules(
+    stores,
+    {
+      start: "2028-01-01",
+      months: 6,
+      weeks: 4,
+    },
+    "periods",
+  );
+  assert.equal(leap.b.periods[0].end, "2028-07-01");
+  assert.equal(leap.g.periods[0].end, "2028-12-31");
+  const rotation = distributeSchedules(stores, selection, "rotation");
+  assert.equal(rotation.b.offset, 0);
+  assert.equal(rotation.g.offset, 1);
+});
+
+test("Ett enda medium behåller sin period och fasta månadssteg stannar vid månadsslut", () => {
+  const indoor = { id: "g", mediaType: "golftv" };
+  const selection = {
+    start: "2027-01-31",
+    indoorStart: "2027-05-01",
+    weeks: 4,
+    months: 6,
+  };
+  const screens = [led, { ...led, id: "x" }];
+  const inside = [indoor, { ...indoor, id: "x" }];
+  const weeks = distributeSchedules(screens, selection, "periods");
+  assert.equal(weeks.b.periods[0].end, "2027-02-13");
+  assert.equal(weeks.x.periods[0].end, "2027-02-27");
+  const months = distributeSchedules(inside, selection, "periods");
+  assert.equal(months.g.periods[0].start, "2027-05-01");
+  assert.equal(months.x.periods[0].end, "2027-10-31");
+  const fixed = distributeSchedules([indoor, led], selection, "periods", "m1");
+  assert.equal(fixed.b.periods[0].end, "2027-02-28");
+  assert.equal(fixed.g.periods[0].start, "2027-03-01");
+  assert.equal(fixed.g.periods[0].end, "2027-03-31");
+});
+
+test("LED och inomhusskärm kan turas om med var sin årsbas", () => {
+  const indoor = { id: "g", mediaType: "golftv" };
+  const selection = {
+    start: "2030-01-01",
+    months: 1,
+    weeks: 4,
+    schedules: {
+      b: { mode: "rotation", group: "both", every: 2, offset: 0 },
+      g: { mode: "rotation", group: "both", every: 2, offset: 1 },
+    },
+  };
+  const cards = {
+    ...pricing,
+    storbild: {
+      ...pricing.storbild,
+      golfTvMonthly: { 1: 31, 12: 11 },
+      eskilstunaLedWeekly: { 1: [29], 52: [12] },
+    },
+  };
+  const q = quote([led, indoor], selection, "admin", { pricing: cards });
+  assert.deepEqual(
+    q.items.map((r) => [r.tier, r.activeDays]),
+    [
+      [52, 14],
+      [12, 15],
+    ],
+  );
+  const withLedTier = { ...selection, tierWeeks: 1 };
+  const schedules = distributeSchedules([led, indoor], withLedTier, "rotation");
+  const changed = quote(
+    [led, indoor],
+    { ...withLedTier, schedules, tierMonths: 1 },
+    "admin",
+    { pricing: cards },
+  );
+  assert.deepEqual(
+    changed.items.map((row) => row.tier),
+    [1, 12],
+  );
+  assert.throws(
+    () =>
+      quote(
+        [indoor],
+        { ...selection, schedules: { g: selection.schedules.g } },
+        "admin",
+      ),
+    RangeError,
+  );
+  const plans = scheduleRows([led, indoor], selection);
+  assert.equal(plans[0].start, "2030-01-01");
+  assert.equal(plans[1].start, "2030-01-02");
+  assert.equal(plans[0].mask, "10".repeat(13) + "1");
+  selection.schedules.g.offset = 0;
+  assert.throws(() => quote([led, indoor], selection, "admin"), RangeError);
+});
+test("Nollpris på en offertskylt behandlas som väntande pris, oavsett prisfält", () => {
+  for (const field of ["signTotals", "unitPrices"]) {
+    const q = quote([led, offer], { [field]: { d: 0 } }, "admin");
+    assert.equal(q.quoteCount, 1);
+    assert.equal(q.total, quote([led]).total);
+    assert.equal(q.items.find((i) => i.id === "d").total, null);
+  }
+  assert.equal(quote([led], { unitPrices: { b: 0 } }, "admin").quoteCount, 0);
+});
+
+test("Offertskyltar debiteras för minst en vecka vid veckopris men behåller fast totalpris", () => {
+  const short = { start: "2027-01-01", ledEnd: "2027-01-03" };
+  const input = {
+    stores: [offer],
+    pricing,
+    role: "admin",
+    selection: { ...short, unitPrices: { d: 7000 } },
+  };
+  assert.equal(comparePeriods(input, calculateQuote(input)).weekly, 7000);
+  assert.equal(
+    quote([offer], { ...short, unitPrices: { d: 7000 } }, "admin").total,
+    7000,
+  );
+  assert.equal(
+    quote([offer], { ...short, signTotals: { d: 3000 } }, "admin").total,
+    3000,
+  );
+  assert.equal(
+    quote(
+      [offer],
+      { ...short, ledEnd: "2027-01-10", unitPrices: { d: 7000 } },
+      "admin",
+    ).total,
+    10000,
+  );
+});
+
+test("Intervall använder kampanjens prisnivå, samma månadsregel och exakt antal LED-veckor", () => {
+  const start = "2027-01-01",
+    interval = { mode: "interval", every: 2, offset: 0 };
+  const screen = quote(
+    [led],
+    { start, ledEnd: "2027-01-25", schedules: { b: interval } },
+    "sales",
+  );
+  assert.equal(screen.items[0].tier, 1);
+  assert.equal(screen.items[0].activeDays, 13);
+  assert.equal(screen.total, Math.round((29 * 13) / 7));
+  const month = quote(
+    [tv],
+    { start, end: "2027-01-30", schedules: { a: interval } },
+    "sales",
+  );
+  assert.equal(month.total, Math.round(71 / 2));
+  const longer = quote(
+    [tv],
+    { start, end: "2027-06-24", schedules: { a: interval } },
+    "sales",
+  );
+  assert.equal(longer.items[0].tier, 3);
+  assert.equal(longer.items[0].activeDays, 88);
+  assert.equal(longer.total, Math.round((61 * 88) / 30.416));
+  const weekdays = quote(
+    [tv],
+    {
+      start,
+      end: "2027-01-31",
+      schedules: { a: { mode: "weekdays", weekdays: [1, 3, 5] } },
+    },
+    "sales",
+  );
+  assert.equal(weekdays.items[0].activeDays, 13);
+  assert.equal(weekdays.total, Math.round((71 * 13) / 31));
+});
+
+test("Butiks-TV över ett år har årsbetalning efter dag 370 och stöd för scheman", () => {
+  const start = "2027-01-01",
+    end = campaignEnd(start, 400);
+  const selection = {
+    start,
+    end,
+    schedules: { a: { mode: "interval", every: 2, offset: 0 } },
+  };
+  assert.equal(end, "2028-02-04");
+  const periods = campaignPeriods([tv], selection);
+  assert.equal(paymentChoices(periods).at(-1), "Årsvis");
+  assert.equal(
+    paymentChoices([{ start, end: campaignEnd(start, 370) }]).includes(
+      "Årsvis",
+    ),
+    false,
+  );
+  assert.equal(
+    quote([tv], selection, "sales").total,
+    Math.round((41 * 200) / 30.416),
+  );
+  assert.equal(scheduleRows([tv], selection)[0].mask.length, 399);
+  assert.throws(() => quote([led], { start, ledEnd: end }), RangeError);
+});
+
+test("Fast rabatt förbrukar först rabattutrymmet utan provision, även vid kampanjpris", () => {
+  const stores = [tv, internal];
+  // Efter mängdrabatt återstår 48 kr utan provision och 71 kr med provision.
+  const seller = (discountKr) =>
+    quote(stores, { discountKr }, "sales").breakdown;
+  assert.deepEqual(seller(2), {
+    regularNet: 46,
+    commissionNet: 71,
+    materialDiscount: 0,
+  });
+  assert.deepEqual(seller(4), {
+    regularNet: 45,
+    commissionNet: 70,
+    materialDiscount: 0,
+  });
+  assert.deepEqual(seller(999), {
+    regularNet: 45,
+    commissionNet: 69,
+    materialDiscount: 0,
+  });
+  const admin = quote(stores, { discountKr: 50 }, "admin");
+  assert.equal(admin.breakdown.regularNet, 0);
+  assert.equal(admin.breakdown.commissionNet, 69);
+  const campaign = { ...pricing.campaigns[0], appliesToCommission: true };
+  const fixed = quote(stores, { campaignId: campaign.id }, "sales", {
+    pricing: { ...pricing, campaigns: [campaign] },
+  });
+  assert.equal(fixed.breakdown.regularNet, 31);
+  assert.equal(fixed.breakdown.commissionNet, 71);
+  assert.equal(fixed.items.find((row) => row.id === tv.id).salesDiscount, 17);
+});
+
+test("Säljarkalkylens nettorader stämmer efter mängdrabatt, provisionsgränser och kampanjrabatt", () => {
+  const result = quote([tv, internal], { discountPct: 10 }, "sales");
+  const regular = result.items.find((item) => item.id === tv.id);
+  const commission = result.items.find((item) => item.id === internal.id);
+  assert.equal(commission.salesDiscount, 1);
+  assert.equal(regular.volumeDiscount, 23);
+  assert.equal(regular.salesDiscount, 3);
+  assert.deepEqual(result.breakdown, {
+    commissionNet: 70,
+    regularNet: 45,
+    materialDiscount: 0,
+  });
+  assert.equal(regular.net + commission.net, result.total);
+  const excluded = quote(
+    [tv, internal],
+    { discountKr: 15, excludeCommission: true },
+    "admin",
+  );
+  assert.equal(excluded.breakdown.commissionNet, 71);
+  assert.equal(excluded.breakdown.regularNet, 33);
+  for (const selection of [
+    { campaignId: "demo" },
+    { discountKr: 7 },
+    { discountPct: 10 },
+  ]) {
+    const q = quote(
+      [tv, internal, { ...tv, id: "e" }],
+      {
+        ...selection,
+        start: "2027-01-01",
+        end: "2027-01-16",
+        materials: [{ id: film.id, count: 1 }],
+      },
+      "sales",
+    );
+    const { regularNet, commissionNet, materialDiscount } = q.breakdown;
+    assert.equal(
+      q.items.reduce((sum, row) => sum + row.net, 0),
+      regularNet + commissionNet,
+    );
+    assert.equal(
+      regularNet + commissionNet + q.material - materialDiscount,
+      q.total,
+    );
+  }
+});
+
+test("Periodsteget och intern utskrift kombinerar delperioder med veckoschema", () => {
+  const stores = [tv, { ...tv, id: "x" }];
+  const start = "2027-01-01";
+  const selection = { start, months: 1 };
+  assert.deepEqual(scheduleGrids(stores, selection), []);
+  assert.equal(scheduleGrids(stores, selection, true)[0].length, 2);
+  selection.schedules = {
+    a: { mode: "periods", periods: [{ start, end: "2027-01-07" }] },
+  };
+  assert.equal(scheduleGrids(stores, selection).length, 1);
+  selection.schedules.x = { mode: "interval", every: 2, offset: 0 };
+  const [periods, weekly] = scheduleGrids(stores, selection);
+  assert.deepEqual(scheduleGrids(stores, selection, true), [periods, weekly]);
+  assert.equal(periodOverview(periods).days, 7);
+  assert.equal(weekly.length, 2);
+  assert.equal(weekly[1].mask.slice(0, 7), "1010101");
+});
+
+test("Periodöversikten separerar överlapp och utelämnar uppehåll", () => {
+  const start = "2027-01-01";
+  const places = [
+    { ...tv, name: "A" },
+    { ...tv, id: "b", name: "B" },
+  ];
+  const rows = scheduleRows(places, {
+    start,
+    months: 1,
+    schedules: {
+      a: {
+        mode: "periods",
+        periods: [
+          { start, end: "2027-01-05" },
+          { start: "2027-01-10", end: "2027-01-11" },
+        ],
+      },
+      b: {
+        mode: "periods",
+        periods: [{ start: "2027-01-03", end: "2027-01-07" }],
+      },
+    },
+  });
+  const overview = periodOverview(rows);
+  assert.equal(overview.days, 9);
+  assert.deepEqual(
+    overview.slices.map((s) => [s.days, s.names]),
+    [
+      [2, ["A"]],
+      [3, ["A", "B"]],
+      [2, ["B"]],
+      [2, ["A"]],
+    ],
+  );
+  const [row] = scheduleRows(places, {
+    start,
+    months: 1,
+    schedules: { a: { mode: "interval", every: 3, offset: 2 } },
+  });
+  assert.equal(row.every, 3);
+  assert.equal(row.anchor, start);
+  assert.equal(periodOverview([row]), null);
+});
+
+test("Offert och bokningskopia har platsfakta, Portalen och valda företagsuppgifter utan internpris", () => {
+  const store = {
+    ...led,
+    name: "Torget",
+    city: "Teststad",
+    address: "Gatan 4",
+    screens: 2,
+    totalViewsPerDay: 800,
+    minViewsPerScreen: 400,
+    broadcastHours: "06–23",
+    fromPrice: 321987,
+  };
+  const selection = {
+    start: "2027-01-01",
+    weeks: 4,
+    halfSov: true,
+    materials: [{ id: "sb_portalen", count: 1 }],
+  };
+  const q = quote([store], selection, "sales", {
+    materials: [
+      {
+        id: "sb_portalen",
+        name: "Portalen",
+        flow: "storbild",
+        days: 1,
+        price: 8,
+      },
+    ],
+  });
+  const customer = {
+    company: "Test AB",
+    orgNr: "999999-9999",
+    payment: "Månadsvis",
+    reference: "Ekonomi",
+    notes: "privat anteckning",
+  };
+  const doc = offerDocument(
+    {
+      selection,
+      stores: [store],
+      quote: q,
+      periods: campaignPeriods([store], selection),
+    },
+    { ref: "ABC", customer, seller: { name: "Säljare" }, until: "2027-01-01" },
+  );
+  assert.match(doc, /Gatan 4, Teststad/);
+  assert.match(doc, /1 dubbelsidig skärm/);
+  assert.match(doc, /400 visningar\/dag/);
+  assert.match(doc, /minst 200 per skärm/);
+  assert.ok(doc.includes(portalGuide));
+  assert.doesNotMatch(doc, /321987|privat anteckning|999999|Ekonomi/);
+  const copy = bookingText(doc, customer, "ABC123", false);
+  for (const value of [
+    "Test AB",
+    "999999-9999",
+    "Ekonomi",
+    "Månadsvis",
+    "ABC123",
+    "Icke bindande",
+  ])
+    assert.ok(copy.includes(value));
+  assert.doesNotMatch(copy, /privat anteckning/);
 });

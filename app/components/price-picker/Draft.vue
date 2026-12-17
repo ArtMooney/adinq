@@ -17,6 +17,16 @@
         Ett utkast sparas i den här webbläsaren i 30 dagar, utan
         kontaktuppgifter.
       </p>
+      <label v-if="hasSelection" class="mt-2 flex items-center gap-2 text-xs">
+        <input v-model="automatic" type="checkbox" @change="preference" />Spara
+        ändringar automatiskt
+      </label>
+      <p
+        v-if="hasSelection && saved && !savedPayload"
+        class="text-xs text-amber-200"
+      >
+        Du har ett äldre utkast. Uppdatera det manuellt för att ersätta det.
+      </p>
       <p v-if="error" role="alert" class="text-red-300">{{ error }}</p>
     </div>
     <div class="flex flex-wrap gap-3">
@@ -58,7 +68,16 @@ export default {
     disabled: Boolean,
   },
   emits: ["restore"],
-  data: () => ({ saved: null, savedPayload: null, busy: false, error: "" }),
+  data: () => ({
+    saved: null,
+    savedPayload: null,
+    busy: false,
+    error: "",
+    automatic: true,
+    timer: null,
+    revision: 0,
+    paused: false,
+  }),
   computed: {
     key() {
       return "adinq.prisvaljare.v1." + (this.draftKey || "customer");
@@ -69,12 +88,36 @@ export default {
     matches() {
       return this.savedPayload === JSON.stringify(this.payload);
     },
+    pending() {
+      return (
+        this.hasSelection &&
+        !this.disabled &&
+        !this.current &&
+        this.automatic &&
+        !this.paused &&
+        (!this.saved || this.savedPayload) &&
+        !this.busy
+      );
+    },
     current() {
       return this.matches && this.saved?.step === this.step;
     },
   },
+  watch: {
+    pending: "schedule",
+    step: "schedule",
+    payload() {
+      this.paused = false;
+      this.schedule();
+    },
+  },
+  beforeUnmount() {
+    this.revision++;
+    clearTimeout(this.timer);
+  },
   mounted() {
     try {
+      this.automatic = localStorage.getItem(this.key + ".auto") !== "off";
       const saved = JSON.parse(localStorage.getItem(this.key));
       if (
         saved?.expires > Date.now() &&
@@ -88,7 +131,23 @@ export default {
     }
   },
   methods: {
+    schedule() {
+      clearTimeout(this.timer);
+      if (this.pending)
+        this.timer = setTimeout(() => {
+          if (this.pending) this.save();
+        }, 1000);
+    },
+    preference() {
+      try {
+        localStorage.setItem(this.key + ".auto", this.automatic ? "on" : "off");
+      } catch {}
+      this.paused = false;
+      this.schedule();
+    },
     async save() {
+      if (this.busy || this.disabled) return;
+      const revision = ++this.revision;
       this.busy = true;
       this.error = "";
       const { payload, step } = this;
@@ -98,12 +157,13 @@ export default {
           step,
           action: "save",
         });
-        if (payload !== this.payload) return;
+        if (payload !== this.payload || revision !== this.revision) return;
         const saved = { ...draft, step, at: Date.now() };
         localStorage.setItem(this.key, JSON.stringify(saved));
         this.saved = saved;
         this.savedPayload = JSON.stringify(payload);
       } catch {
+        this.paused = true;
         this.error =
           "Utkastet kunde inte sparas. Kontrollera anslutningen och att webbläsaren tillåter lagring.";
       } finally {
@@ -132,6 +192,9 @@ export default {
       }
     },
     remove() {
+      this.revision++;
+      clearTimeout(this.timer);
+      this.paused = true;
       try {
         localStorage.removeItem(this.key);
         this.saved = null;

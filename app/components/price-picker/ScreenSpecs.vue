@@ -4,10 +4,13 @@
     <ul class="divide-y divide-white/15">
       <li v-for="store in stores" :key="store.id" class="space-y-1 py-3">
         <p class="font-medium">{{ store.name }}</p>
-        <p v-if="showViews && store.totalViewsPerDay" class="text-neutral-300">
-          {{ dailyViews(store, halfSov).toLocaleString("sv-SE") }} visningar per
-          dag
-        </p>
+        <PricePickerScreenFacts
+          v-if="showViews"
+          :store="store"
+          :half-sov="halfSov"
+          :shares="shares"
+          class="text-neutral-300"
+        />
         <p class="text-neutral-300">
           <span v-if="store.resolution">{{ store.resolution }} px · </span>
           <span
@@ -29,14 +32,12 @@
 </template>
 
 <script>
-import { dailyViews } from "~/utils/pricePickerLocations.js";
-
 export default {
   props: {
     stores: Array,
     showViews: Boolean,
     halfSov: Boolean,
+    shares: Object,
   },
-  methods: { dailyViews },
 };
 </script>

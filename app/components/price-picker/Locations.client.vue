@@ -109,6 +109,17 @@ const chainLogos = new Map([
         />
         Visa bara valda
       </label>
+      <button type="button" class="px-0 underline" @click="resetFilters">
+        Återställ filter
+      </button>
+      <button
+        v-if="showMap && markers.length"
+        type="button"
+        class="px-0 underline"
+        @click="resetMap"
+      >
+        Återställ kartvy
+      </button>
       <button
         type="button"
         class="secondary flex items-center gap-2 px-4 py-2 sm:ml-auto"
@@ -144,25 +155,115 @@ const chainLogos = new Map([
           :weight="2"
           :fill-color="selected.has(store.id) ? '#15803d' : '#e44b50'"
           :fill-opacity="1"
-          @click="toggle([store])"
         >
           <LTooltip>{{ store.name }}</LTooltip>
+          <LPopup>
+            <div class="w-50 text-sm leading-5 text-neutral-900">
+              <div class="mb-1 text-xs font-medium text-red-800">
+                {{
+                  store.mediaType === "butikstv"
+                    ? store.chain
+                    : store.mediaType === "golftv"
+                      ? "Inomhusskärm"
+                      : "Storbild"
+                }}
+              </div>
+              <strong>{{ store.name }}</strong><br />
+              {{ [store.address, store.city].filter(Boolean).join(", ") }}<br />
+              {{
+                store.doubleSided
+                  ? "1 dubbelsidig skärm"
+                  : store.screens +
+                    (store.screens === 1 ? " skärm" : " skärmar")
+              }}
+              <span v-if="store.resolution"> · {{ store.resolution }} px</span>
+              <span v-if="store.maxSeconds">
+                · {{ flow === "butikstv" ? "Max " : ""
+                }}{{ store.maxSeconds }} s</span
+              >
+              <PricePickerScreenFacts
+                v-if="flow === 'storbild'"
+                :store="store"
+                :half-sov="halfSov && selected.has(store.id)"
+                :shares="shares"
+              />
+              <span v-if="store.footfall || store.dailyVisitors"
+                ><br />
+                {{
+                  (store.footfall || store.dailyVisitors).toLocaleString(
+                    "sv-SE",
+                  )
+                }}
+                {{
+                  store.mediaType.startsWith("storbild_")
+                    ? "passager"
+                    : "besök"
+                }}/{{ store.footfall ? "vecka" : "dag" }}
+              </span>
+              <div class="mt-3 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  class="rounded bg-neutral-900 px-3 py-2 text-xs text-white"
+                  :aria-pressed="selected.has(store.id)"
+                  @click.stop="toggle([store])"
+                >
+                  {{
+                    selected.has(store.id)
+                      ? "Ta bort från kampanjen"
+                      : "Välj plats"
+                  }}
+                </button>
+                <button
+                  v-if="store.photo"
+                  type="button"
+                  class="p-0 text-xs underline"
+                  @click.stop="showPhoto(store)"
+                >
+                  Visa bild
+                </button>
+              </div>
+            </div>
+          </LPopup>
         </LCircleMarker>
       </LMap>
     </div>
     <p v-else-if="showMap && filtered.length">Inga träffar har kartposition.</p>
 
-    <div
-      v-if="filtered.length"
-      class="overflow-hidden rounded border border-white/20"
-    >
+    <div class="flex flex-wrap items-center gap-x-5 gap-y-1">
       <button
         type="button"
-        class="w-full rounded-none bg-neutral-800 px-4 text-left font-semibold hover:bg-neutral-700"
+        class="px-0 py-2 underline disabled:opacity-50"
+        :disabled="selected.size === stores.length"
+        @click="
+          $emit(
+            'update:modelValue',
+            stores.map((store) => store.id),
+          )
+        "
+      >
+        Välj alla ({{ stores.length }})
+      </button>
+      <button
+        type="button"
+        class="px-0 py-2 underline disabled:opacity-50"
+        :disabled="!selected.size"
+        @click="$emit('update:modelValue', [])"
+      >
+        Avmarkera alla
+      </button>
+      <button
+        v-if="filtered.length && filtered.length < stores.length"
+        type="button"
+        class="secondary px-3 py-2"
         @click="toggle(filtered)"
       >
         {{ allSelected ? "Avmarkera alla träffar" : "Välj alla träffar" }}
       </button>
+    </div>
+    <div
+      v-if="filtered.length"
+      class="overflow-hidden rounded border border-white/20"
+    >
       <ul
         ref="results"
         class="max-h-96 divide-y divide-white/15 overflow-y-auto"
@@ -229,7 +330,16 @@ const chainLogos = new Map([
                   {{ store.screens }}
                   {{ store.screens === 1 ? "skärm" : "skärmar" }}
                 </template>
-                <span v-if="store.maxSeconds"> · {{ store.maxSeconds }} s</span>
+                <span v-if="store.maxSeconds">
+                  · {{ flow === "butikstv" ? "Max " : ""
+                  }}{{ store.maxSeconds }} s</span
+                >
+                <PricePickerScreenFacts
+                  v-if="flow === 'storbild'"
+                  :store="store"
+                  :half-sov="halfSov && selected.has(store.id)"
+                  :shares="shares"
+                />
               </span>
               <PricePickerOccupancyBadge
                 v-if="occupancy"
@@ -273,6 +383,8 @@ const chainLogos = new Map([
       ref="photo"
       class="m-auto w-2xl max-w-[94vw] rounded bg-neutral-900 p-4 text-white backdrop:bg-black/80"
       :aria-label="preview?.name"
+      @keydown.left.prevent="previousPhoto(-1)"
+      @keydown.right.prevent="previousPhoto(1)"
       @close="preview = null"
     >
       <template v-if="preview">
@@ -297,6 +409,25 @@ const chainLogos = new Map([
             [preview.screenSize, preview.resolution].filter(Boolean).join(" · ")
           }}
         </p>
+        <div class="my-4 flex flex-wrap items-center justify-between gap-2">
+          <button
+            v-if="photos.length > 1"
+            class="secondary px-3"
+            @click="previousPhoto(-1)"
+          >
+            Föregående
+          </button>
+          <button class="white px-4" @click="toggle([preview])">
+            {{ selected.has(preview.id) ? "Ta bort skylt" : "Välj skylt" }}
+          </button>
+          <button
+            v-if="photos.length > 1"
+            class="secondary px-3"
+            @click="previousPhoto(1)"
+          >
+            Nästa bild
+          </button>
+        </div>
         <p>{{ preview.description }}</p>
         <p v-if="preview.materialSpecNote" class="mt-2 text-sm">
           {{ preview.materialSpecNote }}
@@ -316,6 +447,8 @@ import {
 export default {
   props: {
     occupancy: Object,
+    halfSov: Boolean,
+    shares: Object,
     stores: { type: Array, required: true },
     flow: { type: String, required: true },
     modelValue: { type: Array, required: true },
@@ -375,6 +508,9 @@ export default {
         radius: this.radius,
       });
     },
+    photos() {
+      return this.filtered.filter((s) => s.photo);
+    },
     allSelected() {
       return this.filtered.every((store) => this.selected.has(store.id));
     },
@@ -391,6 +527,20 @@ export default {
   },
 
   methods: {
+    previousPhoto(delta) {
+      const pictures = this.photos;
+      const pos = pictures.findIndex((s) => s.id === this.preview?.id);
+      if (pictures.length)
+        this.preview =
+          pictures[(pos + delta + pictures.length) % pictures.length];
+    },
+    resetFilters() {
+      this.search = "";
+      this.filters = { chain: "", region: "" };
+      this.onlySelected = false;
+      this.city = "";
+      this.changeCity();
+    },
     changeCity() {
       this.radius = this.city ? this.radius || 25 : 0;
       this.sort = this.city ? "distance" : "city";
@@ -405,6 +555,9 @@ export default {
       const remove = stores.every((store) => next.has(store.id));
       for (const { id } of stores) remove ? next.delete(id) : next.add(id);
       this.$emit("update:modelValue", [...next]);
+    },
+    resetMap() {
+      this.$refs.map?.leafletObject?.setView([62, 15], 5);
     },
     fitMap() {
       if (!this.markers.length) return;

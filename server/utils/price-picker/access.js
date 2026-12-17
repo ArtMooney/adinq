@@ -34,7 +34,7 @@ export async function pickerRequest(event) {
     if (headers["content-type"]?.split(";")[0] !== "application/json")
       throw createError({ statusCode: 415 });
     const length = Number(headers["content-length"]);
-    if (!Number.isSafeInteger(length) || length < 1 || length > 32_768)
+    if (!Number.isSafeInteger(length) || length < 1 || length > 262_144)
       throw createError({ statusCode: 413 });
   }
   return useDrizzle(event.context.cloudflare.env.DB);

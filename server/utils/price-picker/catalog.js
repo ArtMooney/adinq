@@ -1,6 +1,10 @@
+import { sql } from "drizzle-orm";
+import { validPhone } from "#shared/price-picker/contact.js";
 import { price_picker_images as images } from "~~/server/db/schema";
 import { readPickerData } from "./data";
+import { validAddress } from "./communication";
 import { canAccess, maxFilmSeconds } from "./pricing";
+import { isPartner } from "#shared/price-picker/schedule.js";
 import { pickerHash } from "./hash";
 
 function cmsImage(filename) {
@@ -51,19 +55,35 @@ export async function loadPicker(db, role, selection) {
       : enabled.includes(preferred)
         ? preferred
         : "";
-  return { stores, pricing, materials, defaultFlow, config };
+  return {
+    stores,
+    pricing,
+    materials,
+    defaultFlow,
+    startImages: {
+      butikstv: cmsImage(config?.butikstvImage),
+      storbild: cmsImage(config?.storbildImage),
+    },
+    binding: config?.bookingMode === "Bindande beställning",
+    partnerEmail:
+      role !== "customer" && validAddress(config?.partnerEmail)
+        ? config.partnerEmail
+        : null,
+  };
 }
 
 // Never serialize raw workbook rows, including in an authenticated response.
 export async function pickerCatalogue(db, identity) {
   const { role } = identity;
-  const [{ stores, pricing, defaultFlow, config }, rows] = await Promise.all([
+  const [picker, rows] = await Promise.all([
     loadPicker(db, role),
     db
       .select({ id: images.marketplaceId, photo: images.photo })
       .from(images)
       .all(),
   ]);
+  const { stores, pricing, defaultFlow, startImages, binding, partnerEmail } =
+    picker;
   const photos = new Map(rows.map(({ id, photo }) => [id, photo]));
   function location(s) {
     const doubleSided =
@@ -91,6 +111,21 @@ export async function pickerCatalogue(db, identity) {
       screenSize: s.screenSize,
       description: s.description,
       totalViewsPerDay: s.totalViewsPerDay,
+      broadcastHours: s.broadcastHours,
+      minViewsPerScreen: s.minViewsPerScreen,
+      ...(role !== "customer"
+        ? {
+            internal: !canAccess(s, "customer"),
+            publicMaxSeconds: maxFilmSeconds([s], "customer"),
+            partner: isPartner(s),
+            spotLength: s.spotLength,
+            loopSeconds: s.loopSeconds,
+            fromPrice: s.fromPrice,
+            timeUnit: s.timeUnit,
+            maxLoopAds: s.maxLoopAds,
+            sellableSlots: s.sellableSlots,
+          }
+        : {}),
       stillFormat: s.stillFormat,
       motionFormat: s.motionFormat,
     };
@@ -98,10 +133,8 @@ export async function pickerCatalogue(db, identity) {
   const result = {
     identity,
     defaultFlow,
-    startImages: {
-      butikstv: cmsImage(config?.butikstvImage),
-      storbild: cmsImage(config?.storbildImage),
-    },
+    startImages,
+    binding,
     butikstv: stores.butikstv.map(location),
     storbild: stores.storbild.map((store) => ({
       ...location(store),
@@ -114,6 +147,17 @@ export async function pickerCatalogue(db, identity) {
       stores.butikstv.some((s) => s.chain === "Willys"),
   };
   if (role !== "customer") {
+    result.canContactPartner = !!partnerEmail;
+    const employee = await db.get(
+      sql`SELECT phone FROM medarbetare WHERE lower(email) = lower(${identity.email}) LIMIT 1`,
+    );
+    result.identity = {
+      ...identity,
+      phone: validPhone(employee?.phone) ? employee.phone : "",
+    };
+    const loopSeconds = Number(pricing.butiksTvLoopSeconds);
+    result.tvLoopSeconds =
+      Number.isFinite(loopSeconds) && loopSeconds > 0 ? loopSeconds : 300;
     result.draftKey = await pickerHash(`draft:${role}:${identity.email}`);
     result.campaigns = pricing.campaigns.map(({ id, name, flow }) => ({
       id,
