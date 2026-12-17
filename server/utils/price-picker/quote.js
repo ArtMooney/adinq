@@ -1,12 +1,21 @@
 import { pickerIdentity, pickerRequest } from "./access";
 import { loadPicker } from "./catalog";
-import { calculateQuote } from "./pricing";
+import { calculateQuote, comparePeriods } from "./pricing";
 import { campaignPeriods, firstStart, paymentChoices } from "./periods";
 
-export async function pickerQuote(event) {
+export async function pickerQuote(event, { compare = false } = {}) {
   const db = await pickerRequest(event);
   const identity = await pickerIdentity(event, db);
   const body = await readBody(event);
+  return validatePickerSelection(db, identity, body, compare);
+}
+
+export async function validatePickerSelection(
+  db,
+  identity,
+  body,
+  compare = false,
+) {
   const { flow, ids, selection } = body || {};
   if (body?.staffView && identity.role === "customer")
     throw createError({ statusCode: 401 });
@@ -36,14 +45,16 @@ export async function pickerQuote(event) {
       message: "Kontrollera valda platser eller logga in igen.",
     });
   try {
-    const quote = calculateQuote({
+    const input = {
       stores,
       pricing,
       materials,
       butiksTv: all.butikstv,
       selection,
       role: identity.role,
-    });
+    };
+    const quote = calculateQuote(input);
+    if (compare) quote.comparison = comparePeriods(input, quote);
     quote.periods = campaignPeriods(stores, selection);
     quote.payments = paymentChoices(quote.periods);
     quote.earliest = firstStart(quote.leadDays);

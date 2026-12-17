@@ -12,28 +12,88 @@ const chainLogos = new Map([
 
 <template>
   <div class="space-y-4 text-sm">
-    <div class="grid grid-cols-2 gap-3 md:grid-cols-[2fr_1fr_1fr]">
-      <input
-        v-model.trim="search"
-        type="search"
-        aria-label="Sök på ort, namn eller adress"
-        placeholder="Sök på ort, namn eller adress"
-        class="col-span-2 min-w-0 placeholder:text-neutral-400 md:col-span-1"
-        @keydown.enter.prevent
-      />
-      <select
+    <div class="grid grid-cols-2 gap-3 md:grid-cols-3">
+      <label class="col-span-2 mb-0 md:col-span-1">
+        Sök plats
+        <input
+          v-model.trim="search"
+          type="search"
+          aria-label="Sök på ort, namn eller adress"
+          placeholder="Sök på ort, namn eller adress"
+          class="mt-1 w-full min-w-0 placeholder:text-neutral-400"
+          @keydown.enter.prevent
+        />
+      </label>
+      <label
         v-for="field in ['chain', 'region']"
         :key="field"
-        v-model="filters[field]"
-        class="min-w-0 truncate bg-neutral-900 pr-10"
-        :aria-label="labels[field]"
+        class="mb-0 min-w-0"
       >
-        <option value="">{{ labels[field] }}</option>
-        <option v-for="value in options[field]" :key="value">
-          {{ value }}
-        </option>
-      </select>
+        {{
+          field === "region" ? "Region" : flow === "butikstv" ? "Kedja" : "Typ"
+        }}
+        <select
+          v-model="filters[field]"
+          class="mt-1 w-full min-w-0 truncate bg-neutral-900 pr-10"
+          :aria-label="labels[field]"
+        >
+          <option value="">{{ labels[field] }}</option>
+          <option v-for="value in options[field]" :key="value">
+            {{ value }}
+          </option>
+        </select>
+      </label>
+      <label class="mb-0 min-w-0">
+        Nära ort
+        <select
+          v-model="city"
+          class="mt-1 w-full truncate bg-neutral-900 pr-10"
+          @change="changeCity"
+        >
+          <option value="">Alla orter</option>
+          <option v-for="name in cities" :key="name">{{ name }}</option>
+        </select>
+      </label>
+      <label class="mb-0 min-w-0">
+        Radie
+        <select
+          v-model="radius"
+          :disabled="!city"
+          class="mt-1 w-full bg-neutral-900 disabled:opacity-60"
+        >
+          <option v-if="!city" :value="0">Välj ort</option>
+          <option v-for="km in [10, 25, 50, 100]" :key="km" :value="km">
+            {{ km }} km
+          </option>
+        </select>
+      </label>
+      <label class="col-span-2 mb-0 min-w-0 md:col-span-1">
+        Sortera efter
+        <select
+          v-model="sort"
+          class="mt-1 w-full truncate bg-neutral-900 pr-10"
+        >
+          <option v-if="city" value="distance">Närmast först</option>
+          <option value="city">Ort A–Ö</option>
+          <option value="name">Namn A–Ö</option>
+          <option value="footfall">Högst räckvidd</option>
+          <option value="screens">Flest skärmar</option>
+        </select>
+      </label>
     </div>
+    <p v-if="city" class="text-xs text-neutral-300">
+      Avståndet räknas från platsernas mittpunkt i {{ city }}. Platser utan
+      kartposition ingår inte.
+      <button
+        class="px-1 py-0 underline"
+        @click="
+          city = '';
+          changeCity();
+        "
+      >
+        Rensa radie
+      </button>
+    </p>
 
     <div class="flex flex-wrap items-center gap-x-5 gap-y-3">
       <span aria-live="polite">
@@ -103,7 +163,10 @@ const chainLogos = new Map([
       >
         {{ allSelected ? "Avmarkera alla träffar" : "Välj alla träffar" }}
       </button>
-      <ul class="max-h-96 divide-y divide-white/15 overflow-y-auto">
+      <ul
+        ref="results"
+        class="max-h-96 divide-y divide-white/15 overflow-y-auto"
+      >
         <li
           v-for="store in filtered"
           :key="store.id"
@@ -135,6 +198,24 @@ const chainLogos = new Map([
               </strong>
               <span class="text-xs text-neutral-300">
                 {{ store.address || store.city }}
+                <span v-if="city">
+                  · {{ Math.round(distances.get(store.id)) }} km</span
+                >
+              </span>
+              <span
+                v-if="store.footfall"
+                class="block text-xs text-neutral-300"
+              >
+                {{ store.footfall.toLocaleString("sv-SE") }}
+                {{
+                  store.mediaType === "storbild_led" ||
+                  store.mediaType === "storbild_offert"
+                    ? "passager"
+                    : "besök"
+                }}/vecka
+                <span v-if="store.dailyVisitors">
+                  · {{ store.dailyVisitors.toLocaleString("sv-SE") }}/dag</span
+                >
               </span>
             </span>
             <span
@@ -226,6 +307,12 @@ const chainLogos = new Map([
 </template>
 
 <script>
+import { hasPosition } from "~/utils/occupancy.js";
+import {
+  cityDistances,
+  filterLocations,
+} from "~/utils/pricePickerLocations.js";
+
 export default {
   props: {
     occupancy: Object,
@@ -239,6 +326,9 @@ export default {
     return {
       search: "",
       filters: { chain: "", region: "" },
+      sort: "city",
+      city: "",
+      radius: 0,
       onlySelected: false,
       showMap: false,
       preview: null,
@@ -262,35 +352,49 @@ export default {
     selected() {
       return new Set(this.modelValue);
     },
+    cities() {
+      return [
+        ...new Set(
+          this.stores
+            .filter(hasPosition)
+            .map((s) => s.city)
+            .filter(Boolean),
+        ),
+      ].sort((a, b) => a.localeCompare(b, "sv"));
+    },
+    distances() {
+      return cityDistances(this.stores, this.city);
+    },
     filtered() {
-      const { chain, region } = this.filters;
-      const query = this.search.toLowerCase();
-      return this.stores.filter(
-        (store) =>
-          (!this.onlySelected || this.selected.has(store.id)) &&
-          (!chain || store.chain === chain) &&
-          (!region || store.region === region) &&
-          [store.name, store.city, store.address]
-            .join(" ")
-            .toLowerCase()
-            .includes(query),
-      );
+      return filterLocations(this.stores, {
+        ...this.filters,
+        search: this.search,
+        sort: this.sort,
+        selected: this.onlySelected ? this.selected : null,
+        distances: this.distances,
+        radius: this.radius,
+      });
     },
     allSelected() {
       return this.filtered.every((store) => this.selected.has(store.id));
     },
     markers() {
-      return this.filtered.filter(
-        (store) => Number.isFinite(store.lat) && Number.isFinite(store.lng),
-      );
+      return this.filtered.filter(hasPosition);
     },
   },
 
   watch: {
     markers: "fitMap",
+    filtered() {
+      if (this.$refs.results) this.$refs.results.scrollTop = 0;
+    },
   },
 
   methods: {
+    changeCity() {
+      this.radius = this.city ? this.radius || 25 : 0;
+      this.sort = this.city ? "distance" : "city";
+    },
     async showPhoto(store) {
       this.preview = store;
       await this.$nextTick();

@@ -20,6 +20,16 @@ definePageMeta({ keepalive: false });
       <p v-else>Hämtar platser …</p>
     </div>
     <template v-else>
+      <PricePickerDraft
+        v-if="!receipt"
+        ref="draft"
+        :draft-key="catalog.draftKey"
+        :request="request"
+        :payload="payload"
+        :step="step"
+        :disabled="!quote || loading || !!priceError || sending"
+        @restore="restoreDraft"
+      />
       <div v-if="!flow" class="mx-auto max-w-5xl py-6 sm:py-10">
         <header class="mb-10 text-center">
           <p
@@ -75,24 +85,60 @@ definePageMeta({ keepalive: false });
 
       <div
         v-else-if="receipt"
-        role="status"
         class="mx-auto max-w-2xl space-y-6 py-16 text-center"
       >
-        <h1 class="h2">Tack för din förfrågan!</h1>
-        <p>
-          Vi återkommer om din kampanj. Ditt referensnummer är
+        <h1 class="h2 print:text-black">Tack för din förfrågan!</h1>
+        <p role="status" class="print:text-black">
+          Förfrågan är inte bindande. Vi återkommer om din kampanj. Ditt
+          referensnummer är
           <strong>{{ receipt.reference }}</strong>.
         </p>
-        <p>
+        <p class="print:hidden">
           {{
             receipt.confirmed
               ? "Vi har skickat ett kvitto till din e-postadress."
               : "Vi tog emot din förfrågan men kunde inte skicka kvittot. Spara referensnumret."
           }}
         </p>
-        <button class="white" @click="choose(catalog.defaultFlow)">
-          Ny kampanj
-        </button>
+        <PricePickerSummary
+          ref="summary"
+          class="text-left"
+          completed
+          :money="money"
+          v-bind="receipt.summary"
+        >
+          <div class="space-y-1 border-t border-white/20 pt-4 break-words">
+            <h3 class="font-body mb-2 text-base font-semibold">
+              Beställare och fakturering
+            </h3>
+            <p>{{ receipt.contact.company }} · {{ receipt.contact.orgNr }}</p>
+            <p>{{ receipt.contact.name }} · {{ receipt.contact.phone }}</p>
+            <p>{{ receipt.contact.email }}</p>
+            <p>Fakturaadress · {{ receipt.contact.invoiceEmail }}</p>
+            <p>Betalningsintervall · {{ receipt.contact.payment }}</p>
+            <p v-if="receipt.contact.reference">
+              Fakturareferens · {{ receipt.contact.reference }}
+            </p>
+            <p v-if="receipt.contact.notes" class="whitespace-pre-line">
+              {{ receipt.contact.notes }}
+            </p>
+            <p v-if="staff">Kontakt på ADinQ · {{ catalog.identity.name }}</p>
+          </div>
+          <PricePickerPortalInfo
+            v-if="hasPortal"
+            :tv="tv"
+            :seconds="period.seconds"
+            :stores="stores"
+          />
+        </PricePickerSummary>
+        <div class="flex flex-wrap justify-center gap-3 print:hidden">
+          <button class="secondary" @click="$refs.summary.print()">
+            Skriv ut eller spara som PDF
+          </button>
+          <button class="white" @click="choose(catalog.defaultFlow)">
+            Ny kampanj
+          </button>
+        </div>
       </div>
       <div v-else ref="wizard" class="scroll-mt-5">
         <div
@@ -140,15 +186,38 @@ definePageMeta({ keepalive: false });
           <section class="min-w-0 space-y-5 print:hidden">
             <h1 class="h3 mb-5">{{ headings[step] }}</h1>
             <template v-if="step === 0">
-              <button
-                v-if="tv && catalog.willys"
-                class="secondary px-4 py-2"
-                :aria-pressed="willys"
-                @click="toggleWillys"
+              <div
+                v-if="packages.length || (tv && catalog.willys)"
+                class="space-y-2"
               >
-                {{ willys ? "Ta bort rikspaket" : "Välj rikspaket" }} · Alla
-                Willys
-              </button>
+                <h2 class="font-body mb-0 text-sm font-semibold">Snabbpaket</h2>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    v-if="tv && catalog.willys"
+                    :class="willys ? 'white' : 'secondary'"
+                    class="px-3 py-2 text-sm"
+                    :aria-pressed="willys"
+                    @click="toggleWillys"
+                  >
+                    {{ willys ? "Ta bort rikspaket" : "Välj rikspaket" }} · Alla
+                    Willys
+                  </button>
+                  <button
+                    v-for="group in packages"
+                    :key="group.name"
+                    :aria-pressed="group.active"
+                    :class="group.active ? 'white' : 'secondary'"
+                    class="px-3 py-2 text-sm"
+                    @click="selectStores(group.active ? [] : group.ids, false)"
+                  >
+                    {{ group.name }} · {{ group.ids.length }}
+                  </button>
+                </div>
+                <p class="text-xs text-neutral-300">
+                  Ett snabbpaket ersätter ditt urval. Välj samma paket igen för
+                  att avmarkera.
+                </p>
+              </div>
               <PricePickerLocations
                 :key="flow"
                 :stores="catalog[flow]"
@@ -182,7 +251,21 @@ definePageMeta({ keepalive: false });
               <p class="text-sm text-neutral-300">
                 Välj kvalitetssäkring för färdigt material eller låt oss
                 producera din reklam. Ange antal för varje val.
+                <a
+                  class="mt-2 block w-fit text-white underline underline-offset-4"
+                  href="/media-produktion#media-gallery"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Se exempelfilmer för {{ tv ? "Butiks-TV" : "storbild" }} ↗
+                </a>
               </p>
+              <PricePickerPortalInfo
+                v-if="hasPortal"
+                :tv="tv"
+                :seconds="period.seconds"
+                :stores="stores"
+              />
               <div
                 v-for="option in availableMaterials"
                 :key="option.id"
@@ -238,6 +321,12 @@ definePageMeta({ keepalive: false });
                 Välj minst en artikel för att gå vidare.
               </p>
             </template>
+            <PricePickerPortalInfo
+              v-if="step === 3 && hasPortal"
+              :tv="tv"
+              :seconds="period.seconds"
+              :stores="stores"
+            />
             <PricePickerContact
               v-show="step === 3"
               :payments="quote?.payments || []"
@@ -296,8 +385,17 @@ definePageMeta({ keepalive: false });
             :loading="loading"
             :error="priceError"
             :money="money"
+            :editable="step < 3"
+            @extend="extendPeriod"
             @move="moveCampaignStart(period, $event, willys)"
           >
+            <PricePickerPortalInfo
+              v-if="step === 3 && hasPortal"
+              class="hidden print:block"
+              :tv="tv"
+              :seconds="period.seconds"
+              :stores="stores"
+            />
             <div class="flex flex-wrap gap-2 print:hidden">
               <button
                 v-if="step"
@@ -329,7 +427,7 @@ definePageMeta({ keepalive: false });
       <PricePickerLogin
         :identity="catalog.identity"
         :request="request"
-        class="mt-10"
+        class="mt-10 print:hidden"
         @change="changeSession"
       />
     </template>
@@ -339,6 +437,7 @@ definePageMeta({ keepalive: false });
 <script>
 import { materialForSelection } from "#shared/price-picker/materials.js";
 import { campaignEnd, moveCampaignStart } from "~/utils/pricePicker.js";
+import { quickPackages } from "~/utils/pricePickerLocations.js";
 
 const currency = new Intl.NumberFormat("sv-SE", {
   style: "currency",
@@ -424,6 +523,17 @@ export default {
     staff() {
       return ["sales", "admin"].includes(this.catalog?.identity.role);
     },
+    packages() {
+      return quickPackages(this.catalog[this.flow], this.flow, this.staff).map(
+        (group) => ({
+          ...group,
+          active:
+            !this.willys &&
+            this.ids.length === group.ids.length &&
+            group.ids.every((id) => this.ids.includes(id)),
+        }),
+      );
+    },
     occupancyQuery() {
       if (!this.staff || !this.flow || this.receipt) return null;
       const { start, seconds, days, weeks, months, end } = this.period;
@@ -457,6 +567,11 @@ export default {
     },
     hasLed() {
       return this.stores.some((s) => s.mediaType === "storbild_led");
+    },
+    hasPortal() {
+      return (
+        this.staff && !!this.counts[this.tv ? "prod_portalen" : "sb_portalen"]
+      );
     },
     maxSeconds() {
       return Math.min(
@@ -528,6 +643,13 @@ export default {
   },
   methods: {
     moveCampaignStart,
+    extendPeriod(days) {
+      if (this.willys) this.period.days = days;
+      else {
+        if (this.hasMonths) this.period.months = 12;
+        if (this.hasWeeks) this.period.weeks = 52;
+      }
+    },
     refreshOccupancy() {
       clearTimeout(this.occupancyTimer);
       this.occupancy = null;
@@ -600,6 +722,35 @@ export default {
       this.counts = {};
       this.resetOptions();
       if (import.meta.client) window.scrollTo(0, 0);
+    },
+    restoreDraft({ flow, ids, selection, step }) {
+      const {
+        start,
+        end,
+        seconds,
+        weeks,
+        months,
+        willysDays,
+        materials,
+        unitPrices,
+        ...options
+      } = selection;
+      this.choose(flow);
+      this.period = {
+        start,
+        end: end || "",
+        seconds: seconds ?? 10,
+        weeks: weeks ?? 4,
+        months: end ? 0 : (months ?? 12),
+        days: willysDays ?? 7,
+      };
+      if (this.staff)
+        this.options = { ...options, unitPrices: unitPrices || {} };
+      this.counts = Object.fromEntries(
+        materials.map(({ id, count }) => [id, count]),
+      );
+      this.selectStores(ids, !!willysDays);
+      this.step = step;
     },
     selectStores(ids, willys) {
       if (this.willys && !willys) {
@@ -705,11 +856,22 @@ export default {
       this.sending = true;
       this.sendError = "";
       try {
-        this.receipt = await this.request("booking", {
+        const summary = {
+          quote: this.quote,
+          selection: this.payload.selection,
+          stores: this.stores,
+          tv: this.tv,
+        };
+        const catalog = this.catalog;
+        const submitted = { ...contact };
+        const response = await this.request("booking", {
           ...this.payload,
-          contact,
+          contact: submitted,
           expectedTotal: this.quote.total,
         });
+        if (catalog !== this.catalog) return;
+        if (this.$refs.draft?.matches) this.$refs.draft.remove();
+        this.receipt = { ...response, summary, contact: submitted };
         window.scrollTo(0, 0);
       } catch (error) {
         if (error.status === 401 && this.staff) return this.loadCatalog();

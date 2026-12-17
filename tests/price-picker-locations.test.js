@@ -1,0 +1,112 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  campaignReach,
+  cityDistances,
+  filterLocations,
+  quickPackages,
+} from "../app/utils/pricePickerLocations.js";
+
+const stores = [
+  {
+    id: "b",
+    name: "Östra",
+    city: "Åby",
+    lat: 58.1,
+    lng: 16,
+    screens: 1,
+    footfall: 350,
+    mediaType: "storbild_led",
+    totalViewsPerDay: 611,
+  },
+  {
+    id: "a",
+    name: "Västra",
+    city: "Åby",
+    lat: 57.9,
+    lng: 16,
+    screens: 2,
+    footfall: 700,
+    mediaType: "golftv",
+    totalViewsPerDay: 120,
+  },
+  {
+    id: "c",
+    name: "Centrum",
+    city: "Byn",
+    lat: 58.05,
+    lng: 16,
+    screens: 1,
+    footfall: 210,
+    mediaType: "storbild_led",
+  },
+  {
+    id: "d",
+    name: "Norr",
+    city: "Åby",
+    region: "Norr",
+    screens: 3,
+    mediaType: "storbild_offert",
+  },
+];
+
+test("Ortsradie utgår från tillgängliga platsers mittpunkt och behåller övriga filter", () => {
+  const distances = cityDistances(stores, "Åby");
+  const find = (options) =>
+    filterLocations(stores, {
+      search: "",
+      sort: "city",
+      distances,
+      ...options,
+    }).map((s) => s.id);
+  assert.equal(distances.size, 3);
+  assert.deepEqual(find({ radius: 10 }), ["c"]);
+  assert.deepEqual(find({ radius: 25, sort: "footfall" }), ["a", "b", "c"]);
+  assert.deepEqual(find({ radius: 25, sort: "screens", search: "åby" }), [
+    "a",
+    "b",
+  ]);
+  assert.deepEqual(
+    find({ radius: 25, sort: "distance", selected: new Set(["a", "c"]) }),
+    ["c", "a"],
+  );
+  assert.deepEqual(find({ region: "Norr" }), ["d"]);
+  assert.deepEqual(find({}), ["c", "d", "a", "b"]);
+  assert.deepEqual(find({ sort: "name" }), ["c", "d", "a", "b"]);
+  assert.deepEqual(
+    stores.map((s) => s.id),
+    ["b", "a", "c", "d"],
+  );
+});
+
+test("Snabbpaket ersätter urvalet med rätt skyltar och räknar inte in offerter", () => {
+  const groups = quickPackages(
+    stores.map((s) => ({ ...s, city: s.id === "c" ? "Byn" : "Eskilstuna" })),
+    "storbild",
+  );
+  assert.deepEqual(
+    groups.map((g) => g.ids),
+    [["b"], ["b", "c"], ["b", "a"], ["b", "a", "c"]],
+  );
+  const external = [{ id: "e", name: "PP - Butik" }];
+  assert.deepEqual(quickPackages(external, "butikstv", false), []);
+  assert.deepEqual(quickPackages(external, "butikstv", true)[0].ids, ["e"]);
+});
+
+test("Räckvidd är veckobesök gånger 4,33. Halv visningsandel påverkar endast LED-visningar", () => {
+  assert.deepEqual(campaignReach(stores, false), {
+    monthly: 5456,
+    missing: 1,
+    views: 731,
+  });
+  assert.deepEqual(campaignReach(stores, true), {
+    monthly: 5456,
+    missing: 1,
+    views: 426,
+  });
+  assert.deepEqual(campaignReach([stores[3]], false), {
+    monthly: 0,
+    missing: 1,
+    views: 0,
+  });
+});

@@ -30,6 +30,7 @@ const config = {
   userPass: "mock",
   emailFrom: "test@example.invalid",
   mailgunApiKey: "mock",
+  cmsSessionPassword: "test-only-campaign-draft-key-longer-than-32",
 };
 for (const name of [
   "defineEventHandler",
@@ -49,6 +50,8 @@ const { default: catalog } =
   await import("../server/api/price-picker/catalog.get.js");
 const { default: quote } =
   await import("../server/api/price-picker/quote.post.js");
+const { default: draft } =
+  await import("../server/api/price-picker/draft.post.js");
 const { default: occupancy } =
   await import("../server/api/price-picker/occupancy.post.js");
 const { default: booking } =
@@ -252,6 +255,100 @@ test("Katalogen räknar dubbelsidiga skyltar en gång och begränsar offertuppgi
   assert.equal(offer.materialSpecNote, "Specialkrav");
   assert.equal(offer.doubleSided, true);
   assert.equal(offer.screens, 1);
+});
+
+test("Besökssiffror följer platsens behörighet utan att exponera rådata", async (t) => {
+  const { call, sql, code } = setup(t);
+  sql.exec(`UPDATE price_picker_locations SET details=json_set(details,
+    '$.footfall', 700, '$.dailyVisitors', 100, '$.internalNote', 'Internt');
+    UPDATE price_picker_locations SET details=json_set(details,'$.footfall',77777) WHERE id='b'`);
+  const { data } = await call();
+  assert.equal(data.butikstv[0].footfall, 700);
+  assert.equal(data.storbild[0].dailyVisitors, 100);
+  assert.doesNotMatch(JSON.stringify(data), /77777|Internt/);
+  const { cookie } = await call(login(await code()));
+  const staff = (await call(null, { cookie })).data;
+  assert.equal(staff.butikstv[1].footfall, 77777);
+  assert.doesNotMatch(JSON.stringify(staff), /Internt/);
+});
+
+test("Ett utkast återställer bara kampanjval och prövas på nytt mot dagens katalog", async (t) => {
+  const { call, sql, messages } = setup(t);
+  const selection = {
+    start: "2090-01-01",
+    weeks: 4,
+    materials: [{ id: "ready", count: 2 }],
+  };
+  const body = { flow: "storbild", ids: ["led"], step: 2, selection };
+  const { data, cookie } = await call(
+    {
+      ...body,
+      action: "save",
+      contact: { email: "hidden@example.invalid" },
+      selection: {
+        ...selection,
+        total: 1,
+        customField: "hidden",
+        accepted: true,
+      },
+    },
+    {},
+    draft,
+  );
+  assert.ok(data.expires > Date.now());
+  assert.equal(cookie, undefined);
+  assert.doesNotMatch(data.token, /2090-01-01|hidden|storbild/);
+  const saved = { action: "restore", token: data.token };
+  const restored = await call(saved, {}, draft);
+  assert.deepEqual(restored.data, body);
+  sql.exec("UPDATE price_picker_materials SET price=10 WHERE id='ready'");
+  assert.equal((await call(restored.data, {}, quote)).data.material, 20);
+  await assert.rejects(call({ ...saved, token: data.token + "x" }, {}, draft), {
+    statusCode: 400,
+  });
+  sql.exec("UPDATE price_picker_locations SET admin_only=1 WHERE id='led'");
+  await assert.rejects(call(saved, {}, draft), { statusCode: 400 });
+  assert.equal(messages.length, 0);
+});
+
+test("Säljutkast är knutna till kontot och rollen även om token kopieras", async (t) => {
+  const { call, code, sql, messages } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const body = {
+    action: "save",
+    flow: "butikstv",
+    ids: ["b"],
+    selection: { start: "2090-01-01", months: 1, seconds: 10, discountPct: 5 },
+  };
+  await assert.rejects(call(body, {}, draft), { statusCode: 400 });
+  const { data } = await call(body, { cookie }, draft);
+  const saved = { action: "restore", token: data.token };
+  assert.equal(
+    (await call(saved, { cookie }, draft)).data.selection.discountPct,
+    5,
+  );
+  await assert.rejects(call(saved, {}, draft), { statusCode: 400 });
+  sql.exec(
+    "INSERT INTO price_picker_staff(title,email,role) VALUES ('Kollega','colleague@example.invalid','Säljare')",
+  );
+  await call({ action: "request", email: "colleague@example.invalid" });
+  const otherCode = messages
+    .at(-1)
+    .get("text")
+    .match(/\b[a-f0-9]{12}\b/)[0];
+  const other = await call({
+    action: "login",
+    email: "colleague@example.invalid",
+    code: otherCode,
+  });
+  await assert.rejects(call(saved, { cookie: other.cookie }, draft), {
+    statusCode: 400,
+  });
+  sql.exec("UPDATE price_picker_staff SET role='Administratör' WHERE id=1");
+  const admin = await call(login(await code()));
+  await assert.rejects(call(saved, { cookie: admin.cookie }, draft), {
+    statusCode: 400,
+  });
 });
 
 test("Kundens val kontrolleras mot CMS och serverns pris både vid beräkning och bokning", async (t) => {

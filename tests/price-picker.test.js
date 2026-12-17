@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { campaignEnd, moveCampaignStart } from "../app/utils/pricePicker.js";
 import { materialForSelection } from "../shared/price-picker/materials.js";
-import { calculateQuote } from "../server/utils/price-picker/pricing.js";
+import {
+  calculateQuote,
+  comparePeriods,
+} from "../server/utils/price-picker/pricing.js";
 import {
   campaignPeriods,
   firstStart,
@@ -85,6 +88,7 @@ test("Publika svar innehåller bara summerade priser och tillåtna material", ()
     [film.id],
   );
   assert.equal("items" in result, false);
+  assert.equal("mediaDiscount" in result, false);
   for (const selection of [
     { discountPct: 1 },
     { discountKr: 1 },
@@ -317,6 +321,151 @@ test("Anpassad film kräver filmproduktion och minst två skärmar med rörlig b
     quote(screens, { materials: selected }, "customer", options).material,
     74,
   );
+});
+
+test("Jämförelsen använder samma pris, rabatt och engångskostnad som det faktiska periodvalet", () => {
+  const input = {
+    stores: [tv],
+    pricing,
+    materials,
+    role: "sales",
+    selection: {
+      months: 3,
+      seconds: 10,
+      discountPct: 5,
+      materials: [{ id: film.id, count: 1 }],
+    },
+  };
+  const current = calculateQuote(input);
+  const result = comparePeriods(input, current);
+  assert.equal(result.monthly, Math.round((61 * 3 - 9 + 37) / 3));
+  const annual = quote([tv], { ...input.selection, months: 12 }, "sales");
+  assert.deepEqual(result.annual, {
+    monthly: Math.round(annual.total / 12),
+    total: annual.total,
+  });
+  const custom = {
+    ...input,
+    selection: {
+      ...input.selection,
+      months: undefined,
+      start: "2090-01-01",
+      end: "2090-02-28",
+    },
+  };
+  const customQuote = calculateQuote(custom);
+  const other = comparePeriods(custom, customQuote);
+  assert.equal(other.monthly, Math.round(customQuote.total / (59 / 30.416)));
+  assert.deepEqual(other.annual, result.annual);
+  assert.equal("items" in other.annual, false);
+  assert.equal(
+    comparePeriods(
+      { ...input, selection: { ...input.selection, customTotal: 0 } },
+      current,
+    ),
+    undefined,
+  );
+});
+
+test("LED och inomhus jämförs separat och helår ger samma total som 52 veckor och 12 månader", () => {
+  const golf = { id: "g", mediaType: "golftv" };
+  const input = {
+    stores: [led, golf],
+    pricing,
+    role: "sales",
+    selection: { weeks: 1, months: 1, halfSov: true },
+  };
+  const mixed = comparePeriods(input, calculateQuote(input));
+  assert.equal(mixed.weekly, 21);
+  assert.equal(mixed.monthly, 31);
+  assert.deepEqual(mixed.annual, {
+    weekly: 18,
+    monthly: 23,
+    total: 18 * 52 + 23 * 12,
+  });
+  for (const stores of [[led], [golf], [led, golf]]) {
+    const annual = {
+      ...input,
+      stores,
+      selection: { weeks: 52, months: 12, halfSov: true },
+    };
+    const now = { ...input, stores };
+    assert.equal(
+      comparePeriods(now, calculateQuote(now)).annual.total,
+      calculateQuote(annual).total,
+    );
+    assert.equal(
+      comparePeriods(annual, calculateQuote(annual)).annual,
+      undefined,
+    );
+  }
+});
+
+test("En kampanj som även rabatterar produktion fördelar bara medierabatten på de två enhetspriserna", () => {
+  const input = {
+    stores: [led, { id: "g", mediaType: "golftv" }],
+    pricing: {
+      ...pricing,
+      campaigns: [
+        {
+          id: "half",
+          flow: "storbild",
+          appliesToProduction: true,
+          type: "percent",
+          value: 50,
+        },
+      ],
+    },
+    materials: [{ id: "sb_ready", flow: "storbild", price: 40, days: 2 }],
+    role: "sales",
+    selection: {
+      weeks: 1,
+      months: 1,
+      campaignId: "half",
+      materials: [{ id: "sb_ready", count: 1 }],
+    },
+  };
+  const quote = calculateQuote(input);
+  assert.equal(quote.total, 50);
+  assert.equal(quote.mediaDiscount, 30);
+  const result = comparePeriods(input, quote);
+  assert.equal(result.weekly, 15);
+  assert.equal(result.monthly, 16);
+});
+
+test("Willystips ges vid 18 respektive 16 procent och följer priset efter rabatt", () => {
+  const willysRiks = {
+    d1: { len10: 10 },
+    d7: { len10: 70 },
+    w4: { len10: 200, weekly: { len10: 70 } },
+    w10: { len10: 500, weekly: { len10: 50 } },
+  };
+  const stores = [{ ...tv, chain: "Willys" }];
+  const compare = (days) => {
+    const input = {
+      stores,
+      butiksTv: stores,
+      pricing: { ...pricing, willysRiks },
+      role: "sales",
+      selection: { seconds: 10, willysDays: days, discountPct: 5 },
+    };
+    const current = calculateQuote(input);
+    return { ...comparePeriods(input, current), total: current.total };
+  };
+  assert.equal(compare(16).willysTip, undefined);
+  assert.deepEqual(compare(17).willysTip, {
+    days: 28,
+    extraCost: compare(28).total - compare(17).total,
+  });
+  assert.deepEqual(compare(27).willysTip, { days: 28, extraCost: 0 });
+  assert.equal(compare(41).willysTip, undefined);
+  assert.deepEqual(compare(42).willysTip, {
+    days: 70,
+    extraCost: compare(70).total - compare(42).total,
+  });
+  assert.deepEqual(compare(60).willysTip, { days: 70, extraCost: 0 });
+  assert.equal(compare(70).willysTip, undefined);
+  assert.equal(compare(42).annual.total, compare(365).total);
 });
 
 test("Rikspaketet kräver alla synliga Willys och stannar vid nästa prisnivå", () => {

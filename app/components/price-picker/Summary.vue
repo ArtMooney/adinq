@@ -1,15 +1,18 @@
 <template>
   <aside
-    class="min-w-0 space-y-5 rounded bg-neutral-800 p-5 text-sm md:p-6 lg:sticky lg:top-5 print:bg-white print:text-black"
+    class="min-w-0 space-y-4 rounded bg-neutral-800 p-5 text-sm md:p-6 print:bg-white print:text-black"
+    :class="{ 'lg:sticky lg:top-5': !completed }"
     :aria-busy="loading"
   >
-    <p class="hidden text-lg font-bold print:block">ADinQ · Prisförslag</p>
+    <p v-if="!completed" class="hidden text-lg font-bold print:block">
+      ADinQ · Prisförslag
+    </p>
     <h2 class="h4 mb-0 font-semibold">Din kampanj</h2>
     <p v-if="!stores.length" class="text-neutral-300">
       Välj minst en plats för att se priset.
     </p>
     <template v-else>
-      <details ref="locations" :open="stores.length <= 3">
+      <details ref="locations" :open="completed || stores.length <= 3">
         <summary class="cursor-pointer">
           {{ stores.length }} {{ stores.length === 1 ? "plats" : "platser" }} ·
           {{ screenCount }} {{ screenCount === 1 ? "skärm" : "skärmar" }}
@@ -17,9 +20,47 @@
         <ul
           class="mt-2 max-h-36 overflow-auto text-xs leading-6 text-neutral-300 print:max-h-none print:columns-2 print:overflow-visible print:text-black"
         >
-          <li v-for="store in stores" :key="store.id">{{ store.name }}</li>
+          <li
+            v-for="store in stores"
+            :key="store.id"
+            class="break-inside-avoid"
+          >
+            {{ store.name }}
+            <span v-if="completed">
+              · {{ store.city }} · {{ store.screens }}
+              {{
+                store.doubleSided
+                  ? "dubbelsidig skärm"
+                  : store.screens === 1
+                    ? "skärm"
+                    : "skärmar"
+              }}
+              <span v-if="!tv">
+                ·
+                {{
+                  store.mediaType === "golftv" ? "Inomhus" : "Storbild"
+                }}</span
+              >
+            </span>
+          </li>
         </ul>
       </details>
+      <div class="space-y-1 text-neutral-300 print:text-black">
+        <p v-if="reach.monthly">
+          Uppskattad räckvidd
+          <strong class="block text-white print:text-black"
+            >{{ reach.monthly.toLocaleString("sv-SE") }}
+            {{ tv ? "besök" : "passager" }}/månad</strong
+          >
+        </p>
+        <p v-if="reach.missing" class="text-xs">
+          Besöksdata saknas för {{ reach.missing }}
+          {{ reach.missing === 1 ? "plats" : "platser" }}.
+        </p>
+        <p v-if="!tv && reach.views">
+          {{ reach.views.toLocaleString("sv-SE") }} visningar per dag
+        </p>
+      </div>
       <p v-if="error" class="text-red-300" role="alert">{{ error }}</p>
       <p v-else-if="loading" role="status">Beräknar pris …</p>
       <template v-else-if="quote">
@@ -34,6 +75,10 @@
           </p>
           <p class="mt-1 text-neutral-300 print:text-black">
             {{ period.start }} – {{ period.end }}
+            <span v-if="completed">
+              · {{ dayCount(period) }}
+              {{ dayCount(period) === 1 ? "dag" : "dagar" }}</span
+            >
           </p>
         </div>
         <div class="space-y-2 border-y border-white/20 py-4">
@@ -52,7 +97,16 @@
             :key="item.id"
             class="text-xs text-neutral-300 print:text-black"
           >
-            {{ item.count }} × {{ item.name }}
+            {{ item.count }} × {{ item.name
+            }}<span
+              v-if="
+                completed &&
+                selection.customTotal == null &&
+                selection.customMaterial == null
+              "
+            >
+              · {{ money(item.cost) }}</span
+            >
           </p>
         </div>
         <div aria-live="polite">
@@ -71,6 +125,17 @@
             Kostnad för material tillkommer.
           </p>
         </div>
+        <PricePickerComparison
+          v-if="quote.comparison"
+          :comparison="quote.comparison"
+          :days="selection.willysDays"
+          :money="money"
+          :material="quote.material"
+          :tv="tv"
+          :editable="editable"
+          :completed="completed"
+          @extend="$emit('extend', $event)"
+        />
         <div
           v-if="selection.start < quote.earliest"
           class="space-y-1 text-amber-300 print:hidden"
@@ -86,8 +151,11 @@
   </aside>
 </template>
 <script>
+import { campaignReach } from "~/utils/pricePickerLocations.js";
 export default {
   props: {
+    completed: Boolean,
+    editable: Boolean,
     quote: Object,
     selection: Object,
     stores: Array,
@@ -96,8 +164,13 @@ export default {
     loading: Boolean,
     tv: Boolean,
   },
-  emits: ["move"],
+  emits: ["move", "extend"],
   methods: {
+    dayCount(period) {
+      return (
+        (Date.parse(period.end) - Date.parse(period.start)) / 86_400_000 + 1
+      );
+    },
     print() {
       const list = this.$refs.locations;
       const open = list.open;
@@ -107,14 +180,17 @@ export default {
     },
   },
   computed: {
+    reach() {
+      return campaignReach(this.stores, this.selection.halfSov);
+    },
     screenCount() {
       return this.stores.reduce((sum, s) => sum + s.screens, 0);
     },
     chosen() {
-      return this.selection.materials.map((m) => ({
-        ...m,
-        name: this.quote.materialOptions.find((o) => o.id === m.id)?.name,
-      }));
+      return this.selection.materials.map((m) => {
+        const option = this.quote.materialOptions.find((o) => o.id === m.id);
+        return { ...m, name: option?.name, cost: m.count * option?.price };
+      });
     },
     lines() {
       const q = this.quote;

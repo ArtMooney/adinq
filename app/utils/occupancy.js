@@ -1,11 +1,11 @@
 const percent = new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 2 });
 export const occupancyPercent = (value) => percent.format(value) + " %";
 
-function hasPosition(store) {
+export function hasPosition(store) {
   return Number.isFinite(store.lat) && Number.isFinite(store.lng);
 }
 
-function distanceKm(a, b) {
+export function distanceKm(a, b) {
   const rad = Math.PI / 180;
   const h =
     Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +

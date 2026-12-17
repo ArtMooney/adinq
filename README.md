@@ -84,6 +84,20 @@ For Storbild imports, keep `materialSpecNote`, `supportsMotion` and the original
 counts two faces of an LED or quote-only sign as one physical screen. The
 picker halves daily views only for LED screens with half share of voice.
 
+For both flows, import `dailyVisitors` and `footfall` into `details`. They
+come from `BUTIKSTV_DATA` and `STORBILD_DATA` in the supplied prototype.
+Its Excel importer reads **Besökare (dag)** and multiplies by seven for
+weekly visits (`footfall`). Estimated monthly traffic is the sum of weekly
+visits multiplied by 4.33, rounded once. Zero or missing counts are flagged.
+Visits include repeat visits. Radius search uses the average coordinates of
+the visible locations in the selected town.
+
+The quote endpoint calculates the comparison for 12 months, 52 weeks or
+365 consecutive days for Willys using the same cards and rules as the order.
+Short campaigns under one month show their actual period price. For mixed
+LED and indoor campaigns, weekly and monthly rates cover airtime only.
+Willys tips compare the next 28- or 70-day package with the current price.
+
 Only signed-in sales staff and administrators can request occupancy. The
 server filters locations by role and channel, then aggregates daily readings
 in D1. For multiple players at one location, the highest reading each day
@@ -128,11 +142,23 @@ Use the following sections in the ADinQ CMS. The labels match the Swedish interf
 file when you replace an image. Local edits can affect production when both
 environments use the same R2 bucket.
 
+### Campaign drafts
+
+The user can save one draft per browser and account/role for 30 days.
+The server seals the selected campaign inputs using a dedicated key derived
+from `NUXT_CMS_SESSION_PASSWORD` and the current identity. The browser stores
+the sealed draft in local storage. Contact and billing details, consent and
+calculated rates are excluded. Changing the session secret invalidates drafts.
+Restoring requires the same role and, for staff, the same signed-in account.
+The picker checks access and calculates fresh prices before continuing.
+
 ### Booking requests and tests
 
 Check `NUXT_EMAIL_FROM`, `NUXT_EMAIL_TO`, `NUXT_MAILGUN_API_KEY` and
 `NUXT_CMS_SESSION_PASSWORD` in the target environment. The server recalculates
-the price and emails the booking request to ADinQ. The customer receives a
-confirmation with a reference number. This flow does not create a booking in Grassfish.
+the price and emails the booking request to ADinQ. The customer can print the
+campaign breakdown from the on-screen confirmation. The email receipt includes
+only the reference number and a fixed acknowledgement. This flow does not
+create a booking in Grassfish.
 
 Run the tests with `node --test tests/*.test.js`.

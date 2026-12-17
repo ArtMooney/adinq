@@ -1,6 +1,7 @@
 import { price_picker_images as images } from "~~/server/db/schema";
 import { readPickerData } from "./data";
 import { canAccess, maxFilmSeconds } from "./pricing";
+import { pickerHash } from "./hash";
 
 function cmsImage(filename) {
   if (
@@ -75,6 +76,10 @@ export async function pickerCatalogue(db, identity) {
       city: s.city,
       region: s.region,
       address: s.address,
+      dailyVisitors: Number.isSafeInteger(s.dailyVisitors)
+        ? s.dailyVisitors
+        : null,
+      footfall: Number.isSafeInteger(s.footfall) ? s.footfall : null,
       screens: doubleSided ? 1 : s.screens,
       doubleSided,
       mediaType: s.mediaType,
@@ -109,6 +114,7 @@ export async function pickerCatalogue(db, identity) {
       stores.butikstv.some((s) => s.chain === "Willys"),
   };
   if (role !== "customer") {
+    result.draftKey = await pickerHash(`draft:${role}:${identity.email}`);
     result.campaigns = pricing.campaigns.map(({ id, name, flow }) => ({
       id,
       name,
