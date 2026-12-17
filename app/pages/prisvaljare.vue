@@ -1029,7 +1029,7 @@ import {
   shiftCampaignStart,
   startField,
 } from "~/utils/pricePicker.js";
-import { quickPackages } from "~/utils/pricePickerLocations.js";
+import { quickPackages, willysPackage } from "~/utils/pricePickerLocations.js";
 
 const currency = new Intl.NumberFormat("sv-SE", {
   style: "currency",
@@ -1579,7 +1579,7 @@ export default {
             : "",
           row.tierWarning ? "Ändrad prisbas vid provision" : "",
           s.mediaType === "storbild_led"
-            ? shareText(shareRatio(s, this.payload.selection))
+            ? shareText(shareRatio(s, this.payload.selection), s)
             : "",
           row.schedule,
           row.activeDays ? row.activeDays + " dagar" : "",
@@ -2072,28 +2072,25 @@ export default {
       this.options = options;
     },
     toggleWillys() {
-      if (!this.willys) {
-        if ([5, 20].includes(this.period.seconds)) this.period.seconds = 10;
-        Object.assign(this.period, {
-          days: 1,
-          willysCustomSeconds: [7.5, 10, 15].includes(this.period.seconds)
-            ? 12
-            : Math.min(this.period.seconds || 12, 15),
-          pick: "",
-          dates: [],
-          weekDates: [],
-          calendarStart: undefined,
-          calendarDays: 366,
-        });
-      }
-      this.selectStores(
-        this.willys
-          ? []
-          : this.catalog.butikstv
-              .filter((s) => s.chain === "Willys")
-              .map((s) => s.id),
-        !this.willys,
+      if (this.willys) return this.selectStores([], false);
+      const { ids, publicOnly } = willysPackage(
+        this.catalog.butikstv,
+        this.preview?.campaign,
       );
+      if (publicOnly) this.options.publicWillys = true;
+      if ([5, 20].includes(this.period.seconds)) this.period.seconds = 10;
+      Object.assign(this.period, {
+        days: 1,
+        willysCustomSeconds: [7.5, 10, 15].includes(this.period.seconds)
+          ? 12
+          : Math.min(this.period.seconds || 12, 15),
+        pick: "",
+        dates: [],
+        weekDates: [],
+        calendarStart: undefined,
+        calendarDays: 366,
+      });
+      this.selectStores(ids, true);
     },
     materialLabel({ id, name }) {
       if (id === "btv_ready") return "Totalt antal färdiga filmer och bilder";

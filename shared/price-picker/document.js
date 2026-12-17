@@ -50,7 +50,7 @@ export function locationPeriod(store, selection) {
   return start + " – " + end;
 }
 
-function specifications(store, selection) {
+function specifications(store, selection, legacy) {
   const tv = store.mediaType === "butikstv";
   const double =
     store.doubleSided ||
@@ -75,7 +75,24 @@ function specifications(store, selection) {
     minimum
       ? "minst " + minimum.toLocaleString("sv-SE") + " per skärm och dag"
       : null,
-    !tv ? screenFormat(store) : null,
+    !tv && !(legacy && store.supportsMotion) ? screenFormat(store) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function locationFacts(store, selection, detailed, legacy) {
+  return [
+    store.name,
+    detailed
+      ? [store.address, store.city].filter(Boolean).join(", ")
+      : store.city,
+    store.mediaType === "golftv"
+      ? "Inomhusskärm"
+      : store.mediaType?.startsWith("storbild_")
+        ? "Storbild"
+        : null,
+    detailed ? specifications(store, selection, legacy) : store.resolution,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -134,18 +151,64 @@ function offerComparison({ comparison, material }, includeAnnual = true) {
   ];
 }
 
-// Only include the information agreed for this campaign. No workbook rows,
-// internal rates, occupancy data, customer notes or billing information.
-export function campaignText({
+// De första offerterna saknade filmformat och visade endast platsdatum vid blandade perioder.
+export function campaignLocations({
   quote: q,
-  periods = q.periods,
   selection: s,
   stores,
-  detailed = false,
-  booking = false,
-  clipboard = false,
+  detailed,
+  booking,
+  clipboard,
   includeLocationDates = true,
+  includeSharePercent = true,
+  legacy = false,
 }) {
+  const tv = stores[0].mediaType === "butikstv";
+  // Med egna delperioder kan mediets första och sista dag ligga utanför
+  // grundperioden. Då behöver även platser med ordinarie schema sina datum.
+  const mixedPeriods =
+    includeLocationDates &&
+    Object.values(s.schedules ?? {}).some((cfg) => cfg.mode === "periods");
+  return stores.map((store) => {
+    const row = q.items?.find((i) => i.id === store.id);
+    const share =
+      store.mediaType === "storbild_led"
+        ? shareText(
+            shareRatio(store, s),
+            includeSharePercent ? store : undefined,
+          )
+        : s.signPercent?.[store.id]
+          ? s.signPercent[store.id] + " % visningsandel"
+          : null;
+    const schedule = row?.schedule
+      ? row.schedule + " · " + row.activeDays + " dagar"
+      : null;
+    return [
+      locationFacts(store, s, detailed, legacy),
+      (booking || clipboard) && !tv ? screenFormat(store) : null,
+      row?.total === null ? "Enligt separat offert" : null,
+      share,
+      (mixedPeriods || (detailed && !legacy) || clipboard) &&
+        locationPeriod(store, s),
+      schedule,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  });
+}
+
+// Only include the information agreed for this campaign. No workbook rows,
+// internal rates, occupancy data, customer notes or billing information.
+export function campaignText(summary) {
+  const {
+    quote: q,
+    periods = q.periods,
+    selection: s,
+    stores,
+    detailed = false,
+    booking,
+    clipboard,
+  } = summary;
   const signedLabel = s.offerLabel;
   // Behåll det befintliga jämförelseunderlaget för redan delade offerter.
   const price = detailed ? offerPrice : (amount) => amount + " kr";
@@ -158,42 +221,6 @@ export function campaignText({
   const monthly = Math.round(
     4.33 * stores.reduce((sum, store) => sum + (store.footfall || 0), 0),
   );
-  // Med egna delperioder kan mediets första och sista dag ligga utanför
-  // grundperioden. Då behöver även platser med ordinarie schema sina datum.
-  const mixedPeriods =
-    includeLocationDates &&
-    Object.values(s.schedules ?? {}).some((cfg) => cfg.mode === "periods");
-  const screenLines = stores.map((store) => {
-    const row = q.items?.find((i) => i.id === store.id);
-    const share =
-      store.mediaType === "storbild_led"
-        ? shareText(shareRatio(store, s))
-        : s.signPercent?.[store.id]
-          ? s.signPercent[store.id] + " % visningsandel"
-          : null;
-    const schedule = row?.schedule
-      ? row.schedule + " · " + row.activeDays + " dagar"
-      : null;
-    return [
-      store.name,
-      detailed
-        ? [store.address, store.city].filter(Boolean).join(", ")
-        : store.city,
-      store.mediaType === "golftv"
-        ? "Inomhusskärm"
-        : store.mediaType?.startsWith("storbild_")
-          ? "Storbild"
-          : null,
-      detailed ? specifications(store, s) : store.resolution,
-      (booking || clipboard) && !tv ? screenFormat(store) : null,
-      row?.total === null ? "Enligt separat offert" : null,
-      share,
-      (mixedPeriods || detailed || clipboard) && locationPeriod(store, s),
-      schedule,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  });
   const materials = (s.materials ?? []).map(({ id, count }) => {
     const item = q.materialOptions.find((m) => m.id === id);
     return count + " × " + item.name;
@@ -228,7 +255,7 @@ export function campaignText({
         (p.dates ? "\nValda dagar · " + p.dates.join(", ") : ""),
     ),
     tv ? s.seconds + " sekunder" : null,
-    ...screenLines,
+    ...campaignLocations(summary),
     stores.some(isPartner)
       ? "ADinQ kontrollerar tillgänglighet på partnerplatser före bokning."
       : null,

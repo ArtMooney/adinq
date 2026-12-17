@@ -45,6 +45,9 @@
             }}
             mil från {{ closest.name }} · {{ store.screens }}
             {{ store.screens === 1 ? "skärm" : "skärmar" }}
+            <span v-if="store.footfall">
+              · {{ store.footfall.toLocaleString("sv-SE") }} besök/vecka
+            </span>
           </p>
         </div>
         <PricePickerOccupancyHint

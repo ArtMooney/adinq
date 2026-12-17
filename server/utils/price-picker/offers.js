@@ -8,7 +8,11 @@ import { sql } from "drizzle-orm";
 import { pickerHash } from "./hash.js";
 import { validatePickerSelection } from "./quote.js";
 import { campaign, validUntil } from "./campaign.js";
-import { campaignText, offerDocument } from "#shared/price-picker/document.js";
+import {
+  campaignText,
+  campaignLocations,
+  offerDocument,
+} from "#shared/price-picker/document.js";
 import { maxFilmSeconds } from "./pricing.js";
 import { scheduleRows } from "#shared/price-picker/schedule.js";
 import { safeField } from "./communication.js";
@@ -46,6 +50,50 @@ export async function openShare(event, db, config, token) {
   return saved.campaign;
 }
 
+function offerStores({ stores, identity }) {
+  return stores.map((store) =>
+    store.mediaType === "butikstv"
+      ? { ...store, maxSeconds: maxFilmSeconds([store], identity.role) }
+      : store,
+  );
+}
+
+// Samma totalpris kan gälla efter att t.ex. filmformat eller slinga ändrats.
+function offerTerms(request) {
+  const stores = offerStores(request);
+  const lines = campaignLocations({ ...request, stores, detailed: true });
+  const locations = stores.map((store, index) => [
+    store.id,
+    lines[index],
+    store.stillFormat,
+    store.materialSpecNote,
+    store.mediaType === "storbild_led" ? store.loopSeconds : null,
+  ]);
+  return pickerHash(JSON.stringify([campaignText(request), locations]));
+}
+
+async function matchesTerms(request, saved) {
+  if (saved.termsHash) return saved.termsHash === (await offerTerms(request));
+  // Äldre länkar har bara den korta jämförelsetexten och originalofferten.
+  const text = campaignText({
+    ...request,
+    includeLocationDates: false,
+    includeSharePercent: false,
+  });
+  if (text !== saved.text) return false;
+  const stores = offerStores(request);
+  return [false, true].some((legacy) => {
+    const lines = campaignLocations({
+      ...request,
+      stores,
+      detailed: true,
+      includeSharePercent: false,
+      legacy,
+    });
+    return saved.document.includes("\n" + lines.join("\n") + "\n");
+  });
+}
+
 function prepareOffer(request, preliminary) {
   const { identity, body } = request;
   if (!["admin", "sales"].includes(identity.role))
@@ -68,13 +116,8 @@ function prepareOffer(request, preliminary) {
     company: safeField(body.company ?? "", 150),
     name: safeField(body.name ?? ""),
   };
-  const stores = request.stores.map((store) =>
-    store.mediaType === "butikstv"
-      ? { ...store, maxSeconds: maxFilmSeconds([store], identity.role) }
-      : store,
-  );
   const document = offerDocument(
-    { ...request, stores },
+    { ...request, stores: offerStores(request) },
     { ref, customer, seller, until, preliminary },
   );
   return { ref, until, document, seller };
@@ -94,8 +137,6 @@ export function previewOffer(request) {
 export async function createOffer(event, config, request) {
   const { db, body, quote } = request;
   const { ref, until, document, seller } = prepareOffer(request, false);
-  // Behåll samma jämförelsetext för länkar som redan har lämnats till kund.
-  const text = campaignText({ ...request, includeLocationDates: false });
   const token = crypto.randomUUID() + crypto.randomUUID();
   const link = offerUrl(event, config, token);
   const tokenHash = await pickerHash(token);
@@ -105,7 +146,7 @@ export async function createOffer(event, config, request) {
     seller,
     until,
     document,
-    text,
+    termsHash: await offerTerms(request),
     total: quote.total,
     campaign: campaign(body, 3, true),
   };
@@ -142,10 +183,7 @@ export async function openOffer(event, db, config, token) {
   );
   if (!active) invalidPickerLink();
   const result = await validatePickerSelection(db, data.seller, data.campaign);
-  if (
-    result.quote.total !== data.total ||
-    campaignText({ ...result, includeLocationDates: false }) !== data.text
-  )
+  if (result.quote.total !== data.total || !(await matchesTerms(result, data)))
     throw createError({
       statusCode: 409,
       message:

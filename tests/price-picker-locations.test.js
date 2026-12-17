@@ -5,7 +5,28 @@ import {
   cityDistances,
   filterLocations,
   quickPackages,
+  willysPackage,
 } from "../app/utils/pricePickerLocations.js";
+
+test("Kundvyn återväljer rätt rikspaket utan att lägga till dolda butiker", () => {
+  const catalog = [
+    { id: "a", chain: "Willys" },
+    { id: "b", chain: "Willys", internal: true },
+    { id: "c", chain: "ICA" },
+  ];
+  const staff = { ids: ["a", "b"], publicOnly: false };
+  const customer = { ids: ["a"], publicOnly: true };
+  assert.deepEqual(willysPackage(catalog), staff);
+  assert.deepEqual(
+    willysPackage(catalog, { willys: true, options: {} }),
+    staff,
+  );
+  assert.deepEqual(
+    willysPackage(catalog, { willys: true, options: { publicWillys: true } }),
+    customer,
+  );
+  assert.deepEqual(willysPackage(catalog, { willys: false }), customer);
+});
 
 const stores = [
   {

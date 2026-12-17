@@ -46,7 +46,7 @@
                 Object.keys(selection.shares || {}).length
               "
             >
-              · {{ shareText(shareRatio(store, selection)) }}</span
+              · {{ shareText(shareRatio(store, selection), store) }}</span
             >
             <span v-if="selection.signPercent?.[store.id]">
               · {{ selection.signPercent[store.id] }} % visningsandel</span

@@ -137,6 +137,7 @@ export async function readOccupancy(db, stores, period, selection, role) {
   });
   const masks = {},
     counts = {},
+    periodLabels = new Map(),
     daysById = new Map();
   let first = epoch(period.start),
     last = epoch(period.end);
@@ -144,7 +145,9 @@ export async function readOccupancy(db, stores, period, selection, role) {
   for (const id of Object.keys(players)) {
     const schedule = selection.schedules?.[id];
     if (!schedule && !selection.willysDates) continue;
-    const days = nationalDays ?? activeNumbers(activePlan(period, schedule));
+    const plan = nationalDays ? null : activePlan(period, schedule);
+    if (schedule?.mode === "periods" && plan) periodLabels.set(id, plan.label);
+    const days = nationalDays ?? activeNumbers(plan);
     daysById.set(id, days);
     first = Math.min(first, ...days);
     last = Math.max(last, ...days);
@@ -177,6 +180,9 @@ export async function readOccupancy(db, stores, period, selection, role) {
     rows[base.id] = {
       ...occupancyStats(byId.get(base.id), base, selection, role),
       ...(counts[base.id] ? { activeDays: counts[base.id] } : {}),
+      ...(periodLabels.has(base.id)
+        ? { periods: periodLabels.get(base.id) }
+        : {}),
     };
   return rows;
 }

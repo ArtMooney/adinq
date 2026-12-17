@@ -251,7 +251,7 @@
               max="50"
               step="0.01"
               :value="options.shares[store.id]"
-              aria-label="Egen visningsandel i procent"
+              aria-label="Önskad visningsandel i procent"
               @change="
                 options.shares[store.id] = Math.max(
                   0.1,
@@ -259,6 +259,13 @@
                 )
               "
             />
+            <span
+              v-if="store.loopSeconds && store.spotLength"
+              class="mt-1 block"
+              role="status"
+            >
+              {{ shareInfo(store) }}
+            </span>
           </label>
           <label v-if="admin" class="mb-0 text-xs">
             Kr/{{ store.mediaType.startsWith("storbild_") ? "vecka" : "månad" }}
@@ -275,7 +282,11 @@
   </details>
 </template>
 <script>
-import { fullSharePercent } from "#shared/price-picker/schedule.js";
+import {
+  fullSharePercent,
+  sharePercent,
+  shareRatio,
+} from "#shared/price-picker/schedule.js";
 export default {
   props: {
     catalog: Object,
@@ -328,8 +339,22 @@ export default {
       for (const s of this.commissionStores) this.setTier(s.id, "auto");
     },
     setShare(store, value) {
+      if (!value) {
+        delete this.options.shares[store.id];
+        return;
+      }
       this.options.shares[store.id] =
         value === "custom" ? Math.min(50, fullSharePercent(store)) : value;
+    },
+    shareInfo(store) {
+      const percent = sharePercent(store, shareRatio(store, this.selection));
+      const requested = this.selection.shares?.[store.id];
+      const limited = typeof requested === "number" && requested !== percent;
+      return (
+        (limited ? "Andelen begränsas till " : "Faktisk andel ") +
+        percent.toLocaleString("sv-SE") +
+        " % av slingan"
+      );
     },
     clearDiscount() {
       delete this.options.discountPct;

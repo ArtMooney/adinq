@@ -6,6 +6,10 @@ import { registerHooks } from "node:module";
 import test from "node:test";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import * as h3 from "h3";
+import {
+  sealPickerData,
+  unsealPickerData,
+} from "../server/utils/price-picker/sealed.js";
 
 // Load the actual Nitro handlers with Nuxt aliases and an in-memory Drizzle client.
 const server = new URL("../server/", import.meta.url);
@@ -938,6 +942,96 @@ test("Offert är knuten till säljare, ursprungsval och slutdatum. Kundvyn sakna
   sql.exec("UPDATE price_picker_offers SET expires_at=1");
   await assert.rejects(call(read, {}, campaign), { statusCode: 410 });
 });
+test("Ändrade skärmkrav stoppar öppning, utskick och bokning även med oförändrat pris", async (t) => {
+  const { call, sql, code, messages } = setup(t);
+  const { cookie } = await call(login(await code()));
+  sql.exec(`UPDATE price_picker_locations SET details=json_set(details,
+    '$.supportsMotion',json('true'),'$.motionFormat','MP4, 10 sek') WHERE id='led'`);
+  const { data: offer } = await call(
+    { ...proposal, action: "offer", until },
+    { cookie },
+    campaign,
+  );
+  const read = { action: "openOffer", token: offer.token };
+  const order = {
+    offerToken: offer.token,
+    contact,
+    expectedTotal: proposal.expectedTotal,
+  };
+  assert.match((await call(read, {}, campaign)).data.document, /MP4, 10 sek/);
+  const sent = messages.length;
+  for (const change of [
+    "'$.loopSeconds',120",
+    "'$.loopSeconds',100,'$.motionFormat','MP4, 7 sek'",
+    "'$.supportsMotion',json('false'),'$.motionFormat',''",
+  ]) {
+    sql.exec(
+      `UPDATE price_picker_locations SET details=json_set(details,${change}) WHERE id='led'`,
+    );
+    assert.equal(
+      (await call(proposal, { cookie }, quote)).data.total,
+      proposal.expectedTotal,
+    );
+    await assert.rejects(call(read, {}, campaign), { statusCode: 409 });
+    await assert.rejects(
+      call(
+        { ...read, action: "emailOffer", email: contact.email },
+        { cookie },
+        campaign,
+      ),
+      { statusCode: 409 },
+    );
+    await assert.rejects(call(order, {}, booking), { statusCode: 409 });
+  }
+  assert.equal(messages.length, sent);
+});
+
+test("Äldre offertformat går att öppna tills skärmen byter från film till stillbild", async (t) => {
+  const { call, sql, code } = setup(t);
+  const { cookie } = await call(login(await code()));
+  sql.exec(`UPDATE price_picker_locations SET details=json_set(details,
+    '$.supportsMotion',json('true'),'$.motionFormat','MP4, 10 sek') WHERE id='led'`);
+  const { data: offer } = await call(
+    { ...proposal, action: "offer", until },
+    { cookie },
+    campaign,
+  );
+  const event = () => {
+    const req = { headers: {} };
+    return h3.createEvent(req, new ServerResponse(req));
+  };
+  const row = sql.prepare("SELECT sealed FROM price_picker_offers").get();
+  const saved = await unsealPickerData(event(), config, "offer", row.sealed);
+  delete saved.termsHash;
+  saved.text = [
+    "1 plats · 1 skärm",
+    "Storbild · 2090-01-01 – 2090-01-14",
+    "led · Storbild · Hel visningsandel",
+    "1 × Exempel",
+    "Sändningstid 46 kr",
+    "Produktion 2 kr",
+    "Summa exkl. moms 48 kr",
+  ].join("\n");
+  const read = () =>
+    call({ action: "openOffer", token: offer.token }, {}, campaign);
+  for (const line of [
+    "led · Storbild · 1 skärm · 10 s · Hel visningsandel",
+    "led · Storbild · 1 skärm · 10 s · MP4, 10 sek · Hel visningsandel · 2090-01-01 – 2090-01-14",
+  ]) {
+    saved.document = offer.document.replace(/^led · .*$/m, line);
+    const sealed = await sealPickerData(event(), config, "offer", saved);
+    sql.prepare("UPDATE price_picker_offers SET sealed=?").run(sealed);
+    assert.equal((await read()).data.document, saved.document);
+    sql.exec(
+      "UPDATE price_picker_locations SET details=json_set(details,'$.supportsMotion',json('false')) WHERE id='led'",
+    );
+    await assert.rejects(read(), { statusCode: 409 });
+    sql.exec(
+      "UPDATE price_picker_locations SET details=json_set(details,'$.supportsMotion',json('true')) WHERE id='led'",
+    );
+  }
+});
+
 test("En separat offert kan begäras men saknade priser får inte bli bindande nollpriser", async (t) => {
   const { call, code, sql, messages } = setup(t);
   sql.exec(
@@ -1434,6 +1528,28 @@ test("Beläggning tar med sändningsdagarna och visningsandelen för vald skärm
   assert.equal(result.rows.led.days, 1);
   assert.equal(result.rows.led.peakBase, 15);
   assert.equal(result.rows.led.added, 2.5);
+});
+test("Beläggningsvarningen har platsens datum även utanför grundperioden", async (t) => {
+  const { call, code } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const selection = {
+    start: "2090-01-01",
+    weeks: 1,
+    schedules: {
+      led: {
+        mode: "periods",
+        periods: [{ start: "2090-02-01", end: "2090-02-02" }],
+      },
+    },
+  };
+  const { data } = await call(
+    { flow: "storbild", ids: ["led"], selection },
+    { cookie },
+    occupancy,
+  );
+  assert.equal(data.rows.led.over, true);
+  assert.equal(data.rows.led.activeDays, 2);
+  assert.equal(data.rows.led.periods, "2090-02-01 – 2090-02-02");
 });
 test("Bindande läge kräver uttryckliga godkännanden på servern och kan inte väljas av anroparen", async (t) => {
   const { call, messages, sql } = setup(t);

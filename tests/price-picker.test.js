@@ -25,7 +25,9 @@ import {
   fullSharePercent,
   periodOverview,
   scheduleRows,
+  sharePercent,
   shareRatio,
+  shareText,
 } from "../shared/price-picker/schedule.js";
 import {
   campaignText,
@@ -1024,6 +1026,42 @@ test("Förifylld visningsandel med två decimaler har samma pris som hel andel",
   );
   assert.ok(shareRatio(screen, { shares: { b: 8.32 } }) < 1);
   assert.ok(shareRatio(screen, { shares: { b: 8.34 } }) > 1);
+});
+
+test("Visningsandelen i offert, kopia och bokning följer samma gränser som priset", () => {
+  const screen = { ...led, name: "Torget", spotLength: 10, loopSeconds: 160 };
+  for (const [requested, percent, label] of [
+    [50, 31.25, "31,25"],
+    [0.1, 0.31, "0,31"],
+    [7.75, 7.75, "7,75"],
+    ["half", 3.13, "3,13"],
+  ]) {
+    const selection = {
+      start: "2030-01-01",
+      weeks: 4,
+      shares: { b: requested },
+    };
+    const ratio = shareRatio(screen, selection);
+    assert.equal(sharePercent(screen, ratio), percent);
+    const stores = [screen];
+    const summary = {
+      stores,
+      selection,
+      quote: quote(stores, selection, "sales"),
+      periods: campaignPeriods(stores, selection),
+    };
+    for (const mode of ["detailed", "clipboard", "booking"])
+      assert.ok(
+        campaignText({ ...summary, [mode]: true }).includes(
+          label + " % av slingan",
+        ),
+      );
+  }
+  assert.equal(shareText(1, led), "Hel visningsandel");
+  assert.equal(
+    quote([screen], { shares: { b: 50 } }, "sales").total,
+    quote([screen], { shares: { b: 31.25 } }, "sales").total,
+  );
 });
 
 test("Separat inomhusstart följer med när sista LED-skylten tas bort och läggs tillbaka", () => {

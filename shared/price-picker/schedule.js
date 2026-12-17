@@ -294,7 +294,13 @@ export function activeNumbers(plan) {
   );
 }
 export function fullSharePercent(store) {
-  return Math.round((store.spotLength / store.loopSeconds) * 10000) / 100;
+  return sharePercent(store, 1);
+}
+export function sharePercent(store, ratio) {
+  if (!(store.spotLength > 0 && store.loopSeconds > 0)) return null;
+  return (
+    Math.round((store.spotLength / store.loopSeconds) * ratio * 10000) / 100
+  );
 }
 export function shareRatio(store, selection) {
   if (store.mediaType !== "storbild_led") return 1;
@@ -322,11 +328,15 @@ export function shareRatio(store, selection) {
 export function dailyViews(store, selection, key = "totalViewsPerDay") {
   return Math.round((store[key] || 0) * shareRatio(store, selection));
 }
-export function shareText(ratio) {
+export function shareText(ratio, store) {
+  const percent = store && sharePercent(store, ratio);
   return (
     ({ 0.25: "Kvarts", 0.5: "Halv", 1: "Hel", 2: "Dubbel" }[ratio] ??
       ratio.toLocaleString("sv-SE", { maximumFractionDigits: 3 }) + " ×") +
-    " visningsandel"
+    " visningsandel" +
+    (percent == null
+      ? ""
+      : " (" + percent.toLocaleString("sv-SE") + " % av slingan)")
   );
 }
 export function isPartner(s) {

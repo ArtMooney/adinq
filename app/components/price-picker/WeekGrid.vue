@@ -39,6 +39,14 @@
       </table>
     </template>
     <template v-else>
+      <p
+        v-if="rotation && (start > first || last < end)"
+        class="print:break-after-avoid"
+      >
+        Tabellen visar ett exempel på dagväxlingen under
+        {{ dateAt(start) }} – {{ dateAt(last) }}. Schemat gäller för hela den
+        angivna perioden för varje plats.
+      </p>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"

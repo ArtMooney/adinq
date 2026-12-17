@@ -44,6 +44,20 @@ export function filterLocations(
     });
 }
 
+// I kundvyn kan en redan offererad rikskampanj omfatta interna butiker.
+// Ett nytt val där ska bara omfatta kundens publika sortiment.
+export function willysPackage(stores, previewCampaign) {
+  const publicOnly =
+    !!previewCampaign &&
+    (!previewCampaign.willys || !!previewCampaign.options.publicWillys);
+  return {
+    publicOnly,
+    ids: stores
+      .filter((s) => s.chain === "Willys" && (!publicOnly || !s.internal))
+      .map((s) => s.id),
+  };
+}
+
 export function quickPackages(stores, flow, staff) {
   const led = (s) => s.mediaType === "storbild_led";
   const localLed = (s) => led(s) && s.city === "Eskilstuna";
