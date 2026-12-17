@@ -141,6 +141,10 @@
     <button class="transparent my-4 px-3" @click="$emit('reset')">
       Återställ prisval
     </button>
+    <p class="mb-3 text-xs text-neutral-300">
+      Schema, prisbas och visningsandel ligger kvar.
+      <template v-if="admin">Även kampanj och rabatt behålls.</template>
+    </p>
     <button
       v-if="!willys && commissionStores.length"
       class="secondary my-2 px-3"

@@ -362,6 +362,62 @@ test("Ett utkast återställer bara kampanjval och prövas på nytt mot dagens k
   assert.equal(messages.length, 0);
 });
 
+test("Willysutkast behåller veckor och dagar separat, bara aktiva datum påverkar kalkylen", async (t) => {
+  const { call } = setup(t);
+  const start = "2090-01-15";
+  const selection = {
+    start,
+    seconds: 10,
+    willysDays: 1,
+    willysDates: [start],
+    willysWeeks: false,
+    materials: [],
+  };
+  const weekDates = Array.from({ length: 7 }, (_, i) => "2090-01-0" + (i + 2));
+  const willysCalendar = {
+    start: weekDates[0],
+    rangeStart: "2090-02-01",
+    days: 3,
+    calendarDays: 90,
+    customSeconds: 12.5,
+    weekDates,
+  };
+  const body = {
+    action: "save",
+    flow: "butikstv",
+    ids: ["a"],
+    selection,
+    willysCalendar,
+  };
+  const saved = await call(
+    {
+      ...body,
+      willysCalendar: { ...willysCalendar, contact: "hidden", total: 1 },
+    },
+    {},
+    draft,
+  );
+  const restored = await call(
+    { action: "restore", token: saved.data.token },
+    {},
+    draft,
+  );
+  assert.deepEqual(restored.data.willysCalendar, willysCalendar);
+  assert.deepEqual(restored.data.selection, selection);
+  const { data } = await call(restored.data, {}, quote);
+  assert.equal(data.total, 12);
+  assert.deepEqual(data.periods[0].dates, [start]);
+  assert.equal(data.willysCalendar, undefined);
+  await assert.rejects(
+    call(
+      { ...body, willysCalendar: { weekDates: weekDates.slice(1) } },
+      {},
+      draft,
+    ),
+    { statusCode: 400 },
+  );
+});
+
 test("Säljutkast är knutna till kontot och rollen även om token kopieras", async (t) => {
   const { call, code, sql, messages } = setup(t);
   const { cookie } = await call(login(await code()));
@@ -546,7 +602,17 @@ test("Rikspaketet kräver hela den synliga kedjan även med filtrerade databasfr
     ids: ["a"],
     selection: { start: "2090-01-01", seconds: 10, willysDays: 1 },
   };
-  assert.equal((await call(body, {}, quote)).data.total, 12);
+  const customer = (
+    await call({ ...body, willysCustomSeconds: 12.5 }, {}, quote)
+  ).data;
+  assert.equal(customer.total, 12);
+  assert.deepEqual(customer.willysPrices, {
+    7.5: 12,
+    10: 12,
+    12.5: 12,
+    15: 12,
+  });
+  assert.equal(customer.items, undefined);
   const { cookie } = await call(login(await code()));
   await assert.rejects(call(body, { cookie }, quote), { statusCode: 400 });
   const result = await call({ ...body, ids: ["b", "a"] }, { cookie }, quote);

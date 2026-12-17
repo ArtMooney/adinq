@@ -185,6 +185,17 @@ function willysPrices(stores, butiksTv, pricing, selection, role) {
       !selection.end,
     `Välj mellan 1 och ${maxCampaignDays} dagar för rikspaketet.`,
   );
+  const total = willysAmount(pricing, days, seconds);
+  const unitPrice = Math.round(total / stores.length);
+  return stores.map((store) => ({
+    store,
+    basePrice: unitPrice,
+    unitPrice,
+    total: total / stores.length,
+  }));
+}
+
+function willysAmount(pricing, days, seconds) {
   const price = (key, weekly = false) => {
     const row = pricing.willysRiks[key];
     return durationPrice(
@@ -202,13 +213,19 @@ function willysPrices(stores, butiksTv, pricing, selection, role) {
   else if (days < 70)
     total = Math.min(prorate(price("w4", true)), price("w10"));
   else total = days === 70 ? price("w10") : prorate(price("w10", true));
-  const unitPrice = Math.round(total / stores.length);
-  return stores.map((store) => ({
-    store,
-    basePrice: unitPrice,
-    unitPrice,
-    total: total / stores.length,
-  }));
+  return total;
+}
+
+// Endast rikspaketets pris för valda dagar, utan enskilda butikspriser.
+export function willysDurationPrices(pricing, days, maxSeconds, custom = 12) {
+  const lengths = [7.5, 10, 15, custom];
+  return Object.fromEntries(
+    lengths
+      .filter(
+        (n) => Number.isFinite(n) && n >= 5 && n <= maxSeconds && n % 0.5 === 0,
+      )
+      .map((n) => [n, willysAmount(pricing, days, n)]),
+  );
 }
 
 function screenPrices(stores, pricing, selection, role, slice) {

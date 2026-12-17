@@ -127,8 +127,7 @@ export function priceScheduled(stores, s, priceSlice) {
   const intervals = entries.flatMap((e) => e.plan.intervals);
   const union = mergeIntervals(intervals);
   check(
-    union.at(-1)[1] - union[0][0] <
-      (stores[0].mediaType === "butikstv" ? maxCampaignDays : 366),
+    union.at(-1)[1] - union[0][0] < maxCampaignDays,
     "Delperioderna omfattar för många dagar.",
   );
   const days = union.reduce((sum, [a, b]) => sum + b - a + 1, 0);

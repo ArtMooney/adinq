@@ -1,6 +1,10 @@
 import { pickerIdentity, pickerRequest } from "./access";
 import { loadPicker } from "./catalog";
-import { calculateQuote, comparePeriods } from "./pricing";
+import {
+  calculateQuote,
+  comparePeriods,
+  willysDurationPrices,
+} from "./pricing";
 import { campaignPeriods, firstStart, paymentChoices } from "./periods";
 
 export async function pickerQuote(event, { compare = false } = {}) {
@@ -57,6 +61,13 @@ export async function validatePickerSelection(
     };
     const quote = calculateQuote(input);
     if (compare) quote.comparison = comparePeriods(input, quote);
+    if (compare && selection.willysDays)
+      quote.willysPrices = willysDurationPrices(
+        pricing,
+        selection.willysDays,
+        quote.maxSeconds,
+        body.willysCustomSeconds,
+      );
     quote.periods = campaignPeriods(stores, selection);
     quote.payments = paymentChoices(quote.periods);
     quote.minimumStart = firstStart(3);

@@ -75,8 +75,8 @@ export function campaignPeriods(stores, s) {
     const union = mergeIntervals(spans.flat());
     const start = dateAt(union[0][0]);
     const end = dateAt(union.at(-1)[1]);
-    if (periodDays(start, end) > 366 && !tv)
-      throw new RangeError("Välj högst 366 dagar för storbild.");
+    // Gränsen för en enskild LED-period gäller inte ett helt schema i följd.
+    periodDays(start, end);
     periods.push({
       label,
       start,

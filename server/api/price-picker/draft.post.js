@@ -6,7 +6,11 @@ import {
 import { pickerHash } from "~~/server/utils/price-picker/hash";
 import { validatePickerSelection } from "~~/server/utils/price-picker/quote";
 
-import { campaign, validUntil } from "~~/server/utils/price-picker/campaign";
+import {
+  campaign,
+  draftCalendar,
+  validUntil,
+} from "~~/server/utils/price-picker/campaign";
 export default defineEventHandler(async (event) => {
   const db = await pickerRequest(event);
   const identity = await pickerIdentity(event, db);
@@ -48,6 +52,18 @@ export default defineEventHandler(async (event) => {
   const { quote } = await validatePickerSelection(db, identity, body);
   const staff = identity.role !== "customer";
   const draft = campaign(body, body.step, staff);
+  if (body.willysCalendar && draft.selection.willysDays) {
+    try {
+      draft.willysCalendar = draftCalendar(
+        body.willysCalendar,
+        draft.selection,
+      );
+    } catch (error) {
+      if (error instanceof RangeError)
+        throw createError({ statusCode: 400, message: error.message });
+      throw error;
+    }
+  }
   if (quote.payments.includes(body.payment)) draft.payment = body.payment;
   if (staff && body.until !== undefined)
     draft.until = validUntil(body.until) ? body.until : "";

@@ -13,7 +13,9 @@ import {
 } from "../app/utils/pricePicker.js";
 import {
   companyFields,
+  formatSwedishPhone,
   organizationNumber,
+  organizationType,
 } from "../shared/price-picker/contact.js";
 import {
   periodOverview,
@@ -28,6 +30,7 @@ import { materialForSelection } from "../shared/price-picker/materials.js";
 import {
   calculateQuote,
   comparePeriods,
+  willysDurationPrices,
 } from "../server/utils/price-picker/pricing.js";
 import {
   campaignPeriods,
@@ -599,6 +602,25 @@ test("Willystips ges vid 18 respektive 16 procent och följer priset efter rabat
     campaignEnd("2027-01-01", 2 * i + 1),
   );
   assert.deepEqual(compare(26, dates).willysTip, { days: 28, extraCost: 0 });
+});
+
+test("Willys prisalternativ följer dagarnas paketpris och tillåten filmlängd", () => {
+  const prices = {
+    roundingStep: 1,
+    willysRiks: { d1: { len7_5: 13000, len10: 15000, len15: 19000 } },
+  };
+  assert.deepEqual(willysDurationPrices(prices, 1, 15), {
+    7.5: 13000,
+    10: 15000,
+    15: 19000,
+    12: 16600,
+  });
+  assert.equal(willysDurationPrices(prices, 1, 15, 12.5)[12.5], 17000);
+  for (const invalid of [12, 9.9, "8", 4, null])
+    assert.deepEqual(willysDurationPrices(prices, 1, 10, invalid), {
+      7.5: 13000,
+      10: 15000,
+    });
 });
 
 test("Rikspaketet kräver alla synliga Willys och stannar vid nästa prisnivå", () => {
@@ -1306,6 +1328,112 @@ test("Intervall använder kampanjens prisnivå, samma månadsregel och exakt ant
   );
   assert.equal(weekdays.items[0].activeDays, 13);
   assert.equal(weekdays.total, Math.round((71 * 13) / 31));
+});
+
+test("Hela månader i egna TV-perioder debiteras exakt upp till 36 månader", () => {
+  const start = "2027-01-15";
+  for (const [months, end] of [
+    [13, "2028-02-14"],
+    [24, "2029-01-14"],
+    [36, "2030-01-14"],
+  ]) {
+    const schedules = { a: { mode: "periods", periods: [{ start, end }] } };
+    const q = quote([tv], { start, schedules }, "sales");
+    assert.equal(q.scheduledMonths, months);
+    assert.equal(q.total, months * pricing.standardPrices.m12.len10);
+  }
+});
+
+test("Jämförelsepriset för 42 dagar i eget schema följer beräknad månadslängd", () => {
+  const start = "2027-01-15";
+  const input = {
+    stores: [tv],
+    role: "sales",
+    pricing: { ...pricing, standardPrices: { m1: { len10: 6300 } } },
+    selection: {
+      start,
+      months: 12,
+      seconds: 10,
+      schedules: {
+        a: { mode: "periods", periods: [{ start, end: "2027-02-25" }] },
+      },
+    },
+  };
+  const q = calculateQuote(input);
+  assert.equal(q.total, 8699);
+  assert.deepEqual(comparePeriods(input, q), { monthly: 6300 });
+});
+
+test("Sju LED-skärmar med tolv veckor i följd kan passera ett år", () => {
+  const stores = Array.from({ length: 7 }, (_, i) => ({
+    ...led,
+    id: String(i),
+  }));
+  const selection = { start: "2027-01-15", weeks: 12 };
+  selection.schedules = distributeSchedules(
+    stores,
+    selection,
+    "periods",
+    "w12",
+  );
+  assert.equal(campaignPeriods(stores, selection)[0].end, "2028-08-24");
+  const q = quote(stores, selection, "admin", {
+    pricing: {
+      ...pricing,
+      storbild: { ...pricing.storbild, eskilstunaLedWeekly: { 52: [3475] } },
+    },
+  });
+  assert.equal(q.total, 291900);
+  assert.ok(q.items.every((row) => row.activeDays === 84));
+  const tooMany = Array.from({ length: 11 }, (_, i) => ({
+    ...led,
+    id: String(i),
+  }));
+  assert.throws(
+    () => distributeSchedules(tooMany, selection, "periods", "w52"),
+    RangeError,
+  );
+  selection.schedules[6].periods = [{ start: "2038-01-01", end: "2038-01-05" }];
+  assert.throws(() => campaignPeriods(stores, selection), RangeError);
+  assert.throws(() => quote(stores, selection, "admin"), RangeError);
+});
+
+test("Ett år inomhus kan följas av en ny delperiod med uppehåll", () => {
+  const stores = [{ id: "g", mediaType: "golftv" }];
+  const first = { start: "2027-01-15", end: "2028-01-14" };
+  const periods = [first, nextStorePeriod("golftv", first.end)];
+  const selection = {
+    start: first.start,
+    months: 12,
+    schedules: { g: { mode: "periods", periods } },
+  };
+  const [period] = campaignPeriods(stores, selection);
+  assert.equal(period.end, "2028-06-14");
+  assert.equal(period.activeDays, 457);
+  assert.equal(quote(stores, selection, "sales").items[0].activeDays, 457);
+});
+
+test("Formuläret visar nummertyp och grupperar svenska telefonnummer", () => {
+  assert.equal(
+    organizationType(organizationNumber("999999-9999")),
+    "Juridisk person",
+  );
+  assert.equal(
+    organizationType(organizationNumber("000000-0018")),
+    "Enskild firma",
+  );
+  assert.equal(organizationType(organizationNumber("000000-0000")), "");
+  for (const [input, formatted] of [
+    ["+46 (0)70 1234567", "070-123 45 67"],
+    ["0046337222400", "033-722 24 00"],
+    ["0812345678", "08-123 456 78"],
+    ["032012345", "0320-123 45"],
+    ["+47 12345678", "+47 12345678"],
+    ["123", "123"],
+  ]) {
+    assert.equal(formatSwedishPhone(input), formatted);
+    assert.equal(formatSwedishPhone(formatted), formatted);
+  }
 });
 
 test("Butiks-TV över ett år har årsbetalning efter dag 370 och stöd för scheman", () => {

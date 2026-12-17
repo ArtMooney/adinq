@@ -10,6 +10,56 @@ export function organizationNumber(value) {
   return digits !== "0000000000" && sum % 10 === 0 ? digits : null;
 }
 
+// Visar nummertypen enligt samma tumregel som i kundens formulär.
+export function organizationType(digits) {
+  if (!digits) return "";
+  return Number(digits[2]) >= 2 ? "Juridisk person" : "Enskild firma";
+}
+
+const threeDigitCodes = new Set([
+  "010",
+  "011",
+  "013",
+  "016",
+  "018",
+  "019",
+  "020",
+  "021",
+  "023",
+  "026",
+  "031",
+  "033",
+  "035",
+  "036",
+  "040",
+  "042",
+  "044",
+  "046",
+  "054",
+  "060",
+  "063",
+  "090",
+]);
+
+export function formatSwedishPhone(value) {
+  const raw = (value || "").trim();
+  const digits = raw.replace(/[\s().-]/g, "").replace(/^(?:\+46|0046)0?/, "0");
+  if (!/^0[1-9]\d{5,10}$/.test(digits)) return raw;
+  let length = 4;
+  if (digits.startsWith("08")) length = 2;
+  else if (
+    digits.startsWith("07") ||
+    (threeDigitCodes.has(digits.slice(0, 3)) && !digits.startsWith("0900"))
+  )
+    length = 3;
+  else if (digits.length < 8) return raw;
+  const local = digits.slice(length);
+  const formatted = local
+    .replace(/^(\d{3})(\d{2})$/, "$1 $2")
+    .replace(/^(\d{2,3})(\d{2,3})(\d{2})$/, "$1 $2 $3");
+  return digits.slice(0, length) + "-" + formatted;
+}
+
 export function validPhone(phone) {
   return (
     typeof phone === "string" &&

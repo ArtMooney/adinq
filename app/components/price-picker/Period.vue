@@ -2,8 +2,8 @@
   <div class="space-y-6 text-sm">
     <div class="grid gap-5 sm:grid-cols-2">
       <PricePickerDateField
-        v-model="period.start"
-        :max="willys && period.pick ? period.dates[0] : undefined"
+        v-model="start"
+        :max="willys && period.pick ? pickedDates[0] : undefined"
         :label="
           willys && period.pick
             ? 'Kalender från'
@@ -14,9 +14,9 @@
       />
       <label v-if="willys"
         >Välj dagar<select
-          v-model="period.pick"
+          :value="period.pick"
           class="mt-2 bg-neutral-900"
-          @change="period.dates = []"
+          @change="changePick($event.target.value)"
         >
           <option value="">Sammanhängande period</option>
           <option value="weeks">Välj hela veckor</option>
@@ -44,8 +44,8 @@
         v-if="willys && period.pick"
         v-model="calendarEnd"
         label="Kalender till"
-        :min="period.dates.at(-1) || period.start"
-        :max="campaignEnd(period.start, maxCampaignDays)"
+        :min="pickedDates.at(-1) || start"
+        :max="campaignEnd(start, maxCampaignDays)"
       />
       <label v-if="hasWeeks"
         >Ange längd för storbild<select
@@ -152,44 +152,123 @@
         }}. Priset baseras på antalet valda dagar.
       </p>
       <PricePickerCalendar
-        v-model="period.dates"
-        :start="period.start"
+        v-model="pickedDates"
+        :start="start"
         :end="calendarEnd"
         :weeks="period.pick === 'weeks'"
       />
     </div>
     <div v-if="tv">
       <h3 class="h5">Filmlängd</h3>
-      <div class="flex flex-wrap gap-2">
+      <p v-if="willys && willysPrices" class="mb-3 text-xs text-neutral-300">
+        Rikspaketets pris för valda dagar, före rabatt och exklusive material
+        och moms.
+      </p>
+      <div
+        :class="
+          willys
+            ? 'grid grid-cols-2 gap-2 xl:grid-cols-4'
+            : 'flex flex-wrap gap-2'
+        "
+      >
         <button
-          v-for="s in [5, 7.5, 10, 15, 20].filter((n) => n <= maxSeconds)"
+          v-for="s in lengths"
           :key="s"
           :class="period.seconds === s ? 'white' : 'secondary'"
-          class="px-5"
+          class="px-3"
+          type="button"
           :aria-pressed="period.seconds === s"
           @click="period.seconds = s"
         >
           {{ String(s).replace(".", ",") }} s
+          <span
+            v-if="willys && willysPrices"
+            class="mt-1 block font-semibold tabular-nums"
+          >
+            {{ willysPrices[s] == null ? "–" : money(willysPrices[s]) }}
+          </span>
           <span v-if="loop" class="mt-1 block text-xs">{{ sov(s) }}</span>
+        </button>
+        <button
+          v-if="willys"
+          type="button"
+          class="px-3"
+          :class="!lengths.includes(period.seconds) ? 'white' : 'secondary'"
+          :aria-pressed="!lengths.includes(period.seconds)"
+          :disabled="
+            !period.willysCustomSeconds ||
+            period.willysCustomSeconds > maxSeconds ||
+            period.willysCustomSeconds < 5 ||
+            period.willysCustomSeconds % 0.5 !== 0
+          "
+          @click="period.seconds = period.willysCustomSeconds"
+        >
+          Egen längd
+          <span
+            v-if="willysPrices"
+            class="mt-1 block font-semibold tabular-nums"
+          >
+            {{
+              willysPrices[period.willysCustomSeconds] == null
+                ? "–"
+                : money(willysPrices[period.willysCustomSeconds])
+            }}
+          </span>
+          <span
+            v-if="loop && period.willysCustomSeconds"
+            class="mt-1 block text-xs"
+            >{{ sov(period.willysCustomSeconds) }}</span
+          >
         </button>
       </div>
       <label class="mt-5 flex flex-wrap items-center gap-3"
         >Egen längd i sekunder
         <input
           type="number"
-          v-model.number="period.seconds"
+          :value="willys ? period.willysCustomSeconds : period.seconds"
+          @input="setSeconds($event.target)"
           min="5"
           :max="maxSeconds"
           step="0.5"
           class="w-24"
         />
-        <span v-if="loop && period.seconds" class="text-sm">{{
+        <span v-if="loop && period.seconds && !willys" class="text-sm">{{
           sov(period.seconds)
         }}</span>
       </label>
       <p class="text-xs text-neutral-300">
         Med dina val kan filmen vara högst {{ maxSeconds }} sekunder.
       </p>
+      <div
+        v-if="
+          limited.length || restricted.length || (willys && period.seconds > 15)
+        "
+        role="status"
+        class="mt-3 space-y-2 rounded border border-amber-400/40 p-3 text-sm text-amber-100"
+      >
+        <p v-if="restricted.length">
+          {{ storeNames(restricted) }} tillåter högst 10 sekunder
+          {{ role === "customer" ? "i webbformuläret" : "i kundläget" }}.
+          <template v-if="role === 'admin'"
+            >Säljare kan välja upp till 15 sekunder och admin upp till 20
+            sekunder för dessa butiker.</template
+          >
+          <template v-else-if="role === 'sales'"
+            >Som säljare kan du välja upp till 15 sekunder för dessa
+            butiker.</template
+          >
+        </p>
+        <p v-if="limited.length">
+          {{ storeNames(limited) }} tillåter högst 15 sekunder.
+        </p>
+        <p v-if="willys && period.seconds > 15">
+          Willys rikspaket gäller för filmer på högst 15 sekunder.
+        </p>
+        <p v-if="role === 'customer' || (willys && period.seconds > 15)">
+          Behöver du längre sändningstid? Ring
+          <a class="underline" href="tel:0337222400">033-722 24 00</a>.
+        </p>
+      </div>
     </div>
     <PricePickerScreenSpecs
       v-else
@@ -206,18 +285,53 @@ import { maxCampaignDays } from "#shared/price-picker/schedule.js";
 export default {
   data: () => ({ maxCampaignDays }),
   computed: {
+    start: {
+      get() {
+        return this.period.pick ? this.period.calendarStart : this.period.start;
+      },
+      set(value) {
+        if (this.period.pick) this.period.calendarStart = value;
+        else this.period.start = value;
+      },
+    },
+    lengths() {
+      return (this.willys ? [7.5, 10, 15] : [5, 7.5, 10, 15, 20]).filter(
+        (n) => n <= this.maxSeconds,
+      );
+    },
+    restricted() {
+      return this.stores.filter(
+        (store) =>
+          (this.role === "customer"
+            ? store.maxSeconds
+            : store.publicMaxSeconds) === 10,
+      );
+    },
+    limited() {
+      return this.stores.filter(
+        (store) => store.maxSeconds === 15 && !this.restricted.includes(store),
+      );
+    },
+    pickedDates: {
+      get() {
+        return this.period.pick === "weeks"
+          ? this.period.weekDates
+          : this.period.dates;
+      },
+      set(dates) {
+        if (this.period.pick === "weeks") this.period.weekDates = dates;
+        else this.period.dates = dates;
+      },
+    },
     calendarEnd: {
       get() {
-        const { start, dates, calendarDays = 366 } = this.period;
-        if (!start) return "";
-        const end = campaignEnd(start, calendarDays);
-        return dates.at(-1) > end ? dates.at(-1) : end;
+        if (!this.start) return "";
+        const end = campaignEnd(this.start, this.period.calendarDays ?? 366);
+        return this.pickedDates.at(-1) > end ? this.pickedDates.at(-1) : end;
       },
       set(end) {
         this.period.calendarDays =
-          end && this.period.start
-            ? periodLength({ start: this.period.start, end })
-            : 366;
+          end && this.start ? periodLength({ start: this.start, end }) : 366;
       },
     },
     willysEnd: {
@@ -241,6 +355,31 @@ export default {
   },
   methods: {
     campaignEnd,
+    changePick(mode) {
+      this.period.pick = mode;
+      if (!mode) return;
+      this.period.calendarStart ||= this.period.start;
+      if (
+        this.pickedDates[0] < this.start ||
+        (this.pickedDates.length &&
+          this.pickedDates.at(-1) > campaignEnd(this.start, maxCampaignDays))
+      )
+        this.start = this.pickedDates[0];
+    },
+    setSeconds(input) {
+      const seconds = input.value === "" ? "" : input.valueAsNumber;
+      this.period.seconds = seconds;
+      if (this.willys) this.period.willysCustomSeconds = seconds;
+    },
+    storeNames(stores) {
+      const names = stores
+        .slice(0, 3)
+        .map((s) => s.name)
+        .join(", ");
+      return stores.length > 3
+        ? names + " och " + (stores.length - 3) + " till"
+        : names;
+    },
     sov(seconds) {
       return (
         ((seconds * 100) / this.loop).toLocaleString("sv-SE", {
@@ -250,6 +389,9 @@ export default {
     },
   },
   props: {
+    role: String,
+    money: Function,
+    willysPrices: Object,
     loop: Number,
     period: Object,
     shares: Object,

@@ -31,8 +31,11 @@ export function dateAt(n) {
   return d.toISOString().slice(0, 10);
 }
 export function monthEnd(start, months) {
-  const date = new Date(epoch(start) * day);
   requireValid(Number.isInteger(months) && months >= 1 && months <= 12);
+  return endOfMonths(start, months);
+}
+function endOfMonths(start, months) {
+  const date = new Date(epoch(start) * day);
   const target = date.getUTCDate() - 1;
   date.setUTCMonth(date.getUTCMonth() + months + 1, 0);
   date.setUTCDate(Math.min(target, date.getUTCDate()));
@@ -45,8 +48,9 @@ export function monthsBetween(a, b) {
     (Number(end.slice(0, 4)) - Number(start.slice(0, 4))) * 12 +
     Number(end.slice(5, 7)) -
     Number(start.slice(5, 7));
+  // Egna delperioder kan omfatta upp till 36 hela månader till exakt månadspris.
   for (const n of [count, count + 1])
-    if (n >= 1 && n <= 12 && monthEnd(start, n) === end) return n;
+    if (n >= 1 && n <= 36 && endOfMonths(start, n) === end) return n;
   return (b - a + 1) / 30.416;
 }
 export function datesBetween(start, end) {

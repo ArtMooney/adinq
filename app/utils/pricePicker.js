@@ -134,7 +134,7 @@ export function distributeSchedules(stores, selection, mode, span = "auto") {
       else if (span.startsWith("m"))
         next = epoch(monthEnd(start, Number(span.slice(1)))) + 1;
       else next += 7 * Number(span.slice(1));
-      if (next - first > (type === "butikstv" ? maxCampaignDays : 366))
+      if (next - first > maxCampaignDays)
         throw new RangeError("Fördelningen omfattar för många dagar.");
       changes[id] = {
         mode,

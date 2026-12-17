@@ -3,9 +3,9 @@
     <div class="grid gap-3 sm:grid-cols-3">
       <label
         >Prissättning<select
-          v-model="mode"
+          :value="mode"
           class="mt-1 bg-neutral-900"
-          @change="clear"
+          @change="changeMode($event.target.value)"
         >
           <option value="unitPrices">Per vecka</option>
           <option value="signTotals">Totalt för skylten</option>
@@ -33,8 +33,11 @@
       Lämna priset tomt för separat offert. Skylten ingår då i förfrågan men
       beloppet tillkommer.
     </p>
-    <p v-else-if="mode === 'unitPrices'" class="text-xs text-neutral-300">
-      Minst en vecka debiteras.
+    <p v-else class="text-xs text-neutral-300">
+      Vid byte mellan veckopris och totalpris behålls beloppet i fältet.
+      <template v-if="mode === 'unitPrices'"
+        >Minst en vecka debiteras.</template
+      >
     </p>
     <div class="flex flex-wrap gap-3 text-xs">
       <button
@@ -91,6 +94,12 @@ export default {
     },
   },
   methods: {
+    changeMode(mode) {
+      const amount = this.options[this.mode][this.id];
+      this.clear();
+      this.mode = mode;
+      if (amount != null) this.options[mode][this.id] = amount;
+    },
     clear() {
       delete this.options.unitPrices[this.id];
       delete this.options.signTotals[this.id];

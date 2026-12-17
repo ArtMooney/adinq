@@ -140,69 +140,22 @@
       >
         Dela kampanjlänk
       </button>
-      <details
-        @toggle="
-          ask = $event.target.open;
-          challenge = '';
-        "
-      >
+      <details @toggle="ask = $event.target.open">
         <summary class="cursor-pointer font-semibold">
           Vill du ha hjälp med ditt urval?
         </summary>
         <a class="mt-3 block underline" href="tel:0337222400"
           >Ring oss på 033-722 24 00</a
         >
-        <form class="mt-3 space-y-3" @submit.prevent="run('advice')">
-          <label class="block"
-            >Ditt namn<input
-              class="mt-1 w-full"
-              v-model.trim="name"
-              required
-              maxlength="100"
-          /></label>
-          <label class="block"
-            >Din e-postadress<input
-              class="mt-1 w-full"
-              type="email"
-              v-model.trim="email"
-              required
-              maxlength="254"
-          /></label>
-          <label class="block"
-            >Vad vill du ha hjälp med? (valfritt)
-            <input
-              v-model.trim="question"
-              class="mt-1 w-full"
-              maxlength="500"
-              placeholder="Till exempel en annan sändningsperiod"
-            />
-          </label>
-          <input
-            v-model="website"
-            type="text"
-            name="website"
-            class="hidden"
-            autocomplete="off"
-            tabindex="-1"
-            aria-hidden="true"
-          />
-          <PricePickerChallenge
-            v-if="ask && site"
-            ref="challenge"
-            :site="site"
-            @change="challenge = $event"
-          />
-          <button
-            class="secondary w-full px-3"
-            :disabled="disabled || busy || (!!site && !challenge)"
-          >
-            {{
-              payload.ids.length
-                ? "Skicka urval för rådgivning"
-                : "Be om rådgivning"
-            }}
-          </button>
-        </form>
+        <PricePickerAdvice
+          :active="ask"
+          :site="site"
+          :request="request"
+          :disabled="busy || disabled"
+          :payload="payload"
+          :total="quote?.total"
+          @reload="$emit('reload')"
+        />
       </details>
     </template>
     <div v-if="link" class="space-y-2">
@@ -306,13 +259,9 @@ export default {
       link: "",
       offer: null,
       ask: false,
-      name: "",
-      email: "",
       recipient: "",
-      question: "",
       shareChallenge: "",
       website: "",
-      challenge: "",
       script: "",
     };
   },
@@ -376,14 +325,6 @@ export default {
             challenge: this.shareChallenge,
             website: this.website,
           });
-        if (action === "advice")
-          Object.assign(data, {
-            name: this.name,
-            question: this.question,
-            email: this.email,
-            challenge: this.challenge,
-            website: this.website,
-          });
         if (action === "offer" || action === "previewOffer")
           Object.assign(data, {
             company: this.contact?.company,
@@ -411,7 +352,6 @@ export default {
           share: "Kampanjlänken är klar.",
           offer: "Underlaget är klart. Du kan nu skicka offerten.",
           emailShare: "Kampanjlänken har skickats.",
-          advice: "Ditt urval har skickats till ADinQ.",
           partner: "Förfrågan har skickats till Power Pictures.",
           production: "Underlaget har skickats till produktion.",
         }[action];
@@ -421,7 +361,6 @@ export default {
         this.feedback =
           error.data?.message || "Kunde inte utföra åtgärden. Försök igen.";
       } finally {
-        if (action === "advice") this.$refs.challenge?.reset();
         if (action === "emailShare") this.$refs.shareChallenge?.reset();
         this.busy = false;
       }

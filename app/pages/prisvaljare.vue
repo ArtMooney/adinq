@@ -54,7 +54,24 @@ useHead({
         Du redigerar en kopia. Ärendet {{ editingReference }} finns kvar
         oförändrat. Om du skickar igen skapas ett nytt ärende.
       </p>
-      <div class="mb-4 flex justify-end print:hidden">
+      <div
+        class="mb-4 flex flex-wrap items-center justify-end gap-x-5 gap-y-1 print:hidden"
+      >
+        <template v-if="!documentView">
+          <PricePickerHelp
+            :request="request"
+            :site="catalog.turnstileSite"
+            :preview="!!preview"
+            @reload="loadCatalog"
+          />
+          <button
+            type="button"
+            class="px-0 text-xs underline"
+            @click="showTerms"
+          >
+            Allmänna villkor
+          </button>
+        </template>
         <button class="px-0 text-xs underline" @click="toggleTheme">
           {{ light ? "Mörkt läge" : "Ljust läge" }}
         </button>
@@ -377,6 +394,7 @@ useHead({
                     maxlength="30"
                     class="mt-1 block w-full py-2"
                     :aria-invalid="phoneInvalid"
+                    @blur="sellerPhone = formatSwedishPhone(sellerPhone)"
                   />
                   <span
                     v-if="phoneInvalid"
@@ -467,7 +485,7 @@ useHead({
                   </button>
                   <p v-if="willysHasGaps" class="text-xs text-amber-200">
                     Vid byte till styckpris räknas alla dagar från
-                    {{ period.dates[0] }} till {{ period.dates.at(-1) }}, även
+                    {{ pickedDates[0] }} till {{ pickedDates.at(-1) }}, även
                     dagarna mellan dina val.
                   </p>
                 </div>
@@ -537,6 +555,15 @@ useHead({
                   :has-months="hasMonths"
                   :has-weeks="hasWeeks"
                   :willys="willys"
+                  :role="editingStaff ? catalog.identity.role : 'customer'"
+                  :willys-prices="
+                    showMaterialPrices
+                      ? loading || priceError
+                        ? {}
+                        : quote?.willysPrices
+                      : null
+                  "
+                  :money="money"
                   :half-sov="!!options.halfSov"
                   :shares="payload.selection.shares"
                   :stores="stores"
@@ -809,7 +836,7 @@ useHead({
                   :selection="payload.selection"
                   :willys="willys"
                   :money="money"
-                  @reset="resetOptions"
+                  @reset="resetPrices"
                 />
               </section>
 
@@ -941,7 +968,12 @@ useHead({
 </template>
 
 <script>
-import { companyFields, validPhone } from "#shared/price-picker/contact.js";
+import {
+  companyFields,
+  formatSwedishPhone,
+  validPhone,
+} from "#shared/price-picker/contact.js";
+import { termsText } from "#shared/price-picker/terms.js";
 import {
   bookingText,
   campaignText,
@@ -997,7 +1029,9 @@ function initialPeriod() {
     byDate: false,
     ledEnd: "",
     dates: [],
+    weekDates: [],
     pick: "",
+    willysCustomSeconds: 12,
     seconds: 10,
     weeks: 12,
     months: 12,
@@ -1169,7 +1203,7 @@ export default {
         "start",
       ])
         if (chosen[field] != null) selection[field] = chosen[field];
-      if (this.willys && this.period.pick && !this.period.dates.length)
+      if (this.willys && this.period.pick && !this.pickedDates.length)
         return null;
       if (selection.ledEnd) delete selection.weeks;
       // Location picks, filters, discounts and materials reuse the same stats.
@@ -1212,8 +1246,14 @@ export default {
         ...this.stores.map((s) => s.maxSeconds),
       );
     },
+    pickedDates() {
+      return this.period.pick === "weeks"
+        ? this.period.weekDates
+        : this.period.dates;
+    },
     willysHasGaps() {
-      const { dates } = this.period;
+      if (!this.period.pick) return false;
+      const dates = this.pickedDates;
       return (
         dates.length > 1 && campaignEnd(dates[0], dates.length) !== dates.at(-1)
       );
@@ -1229,10 +1269,10 @@ export default {
       if (this.tv) selection.seconds = seconds;
       if (this.willys) {
         if (this.period.pick) {
-          selection.willysDates = [...this.period.dates];
+          selection.willysDates = [...this.pickedDates];
           selection.willysWeeks = this.period.pick === "weeks";
-          selection.start = this.period.dates[0] || start;
-          selection.willysDays = this.period.dates.length;
+          selection.start = this.pickedDates[0] || start;
+          selection.willysDays = this.pickedDates.length;
         } else selection.willysDays = days;
       }
       if (this.hasWeeks) {
@@ -1266,8 +1306,23 @@ export default {
     },
     draftPayload() {
       const current = this.preview?.campaign;
+      const p = current?.period || this.period;
+      // Bara utkastet minns inaktiva kalenderval. De ingår aldrig i ordern.
+      const willysCalendar =
+        (current?.willys ?? this.willys)
+          ? {
+              start: p.calendarStart,
+              rangeStart: p.pick ? p.start : undefined,
+              days: p.pick ? p.days : undefined,
+              customSeconds: p.willysCustomSeconds,
+              calendarDays: p.calendarDays,
+              dates: p.pick === "dates" ? undefined : p.dates,
+              weekDates: p.pick === "weeks" ? undefined : p.weekDates,
+            }
+          : undefined;
       return {
         ...(this.preview?.payload || this.payload),
+        willysCalendar,
         payment: (current?.contactForm || this.contactForm).payment,
         until: this.staff ? this.offerUntil : undefined,
       };
@@ -1350,6 +1405,7 @@ export default {
     window.removeEventListener("pageshow", this.onPageShow);
   },
   methods: {
+    formatSwedishPhone,
     togglePreview() {
       if (!this.staff || this.sending) return;
       if (this.preview) {
@@ -1433,6 +1489,13 @@ export default {
     },
     printOffer() {
       window.print();
+    },
+    showTerms() {
+      this.showDocument({
+        title: "ADinQ:s allmänna villkor",
+        text: termsText,
+        returnLabel: "Tillbaka till prisväljaren",
+      });
     },
     showDocument(doc) {
       this.scroll = window.scrollY;
@@ -1634,8 +1697,9 @@ export default {
       if (p.byDate && p.ledEnd) p.ledEnd = shift(p.ledEnd);
       if (this.willys && p.pick) {
         const offset = p.pick === "weeks" ? Math.ceil(delta / 7) * 7 : delta;
-        p.dates = p.dates.map((d) => dateAt(epoch(d) + offset));
-        p.start = p.dates[0];
+        const key = p.pick === "weeks" ? "weekDates" : "dates";
+        p[key] = p[key].map((d) => dateAt(epoch(d) + offset));
+        p.calendarStart = p[key][0];
       } else moveCampaignStart(p, shift(p.start), this.willys);
       for (const cfg of Object.values(this.options.schedules)) {
         if (cfg.mode === "dates") cfg.dates = cfg.dates.map(shift);
@@ -1711,7 +1775,7 @@ export default {
     extendPeriod(days) {
       if (this.willys) {
         if (this.period.pick) {
-          const start = this.period.dates[0];
+          const start = this.pickedDates[0];
           if (
             !start ||
             !window.confirm(
@@ -1723,7 +1787,7 @@ export default {
             )
           )
             return;
-          Object.assign(this.period, { start, pick: "", dates: [] });
+          Object.assign(this.period, { start, pick: "" });
         }
         this.period.days = days;
       } else {
@@ -1797,7 +1861,7 @@ export default {
       try {
         this.catalog = await this.request("catalog");
         if (this.staff) {
-          this.sellerPhone = this.catalog.identity.phone || "";
+          this.sellerPhone = formatSwedishPhone(this.catalog.identity.phone);
           this.sessionTimer = setTimeout(
             this.loadCatalog,
             this.catalog.identity.sessionRemaining,
@@ -1832,10 +1896,18 @@ export default {
       this.ids = [];
       this.willys = false;
       this.counts = {};
-      this.resetOptions();
+      this.options = initialOptions();
       if (import.meta.client) window.scrollTo(0, 0);
     },
-    restoreDraft({ flow, ids, selection, step, payment, until }) {
+    restoreDraft({
+      flow,
+      ids,
+      selection,
+      step,
+      payment,
+      until,
+      willysCalendar,
+    }) {
       const {
         start,
         end,
@@ -1855,17 +1927,27 @@ export default {
       if (payment) this.contactForm.payment = payment;
       if (this.staff && until !== undefined) this.offerUntil = until;
       this.period = {
-        start,
+        start: willysCalendar?.rangeStart ?? start,
+        calendarStart:
+          willysCalendar?.start ?? (willysDates ? start : undefined),
         end: end || "",
         indoorStart: indoorStart || "",
         byDate: !!ledEnd,
         ledEnd: ledEnd || "",
         pick: willysDates ? (willysWeeks ? "weeks" : "dates") : "",
-        dates: willysDates || [],
+        dates:
+          !willysWeeks && willysDates
+            ? willysDates
+            : willysCalendar?.dates || [],
+        weekDates: willysWeeks ? willysDates : willysCalendar?.weekDates || [],
+        willysCustomSeconds:
+          willysCalendar?.customSeconds ??
+          (willysDays && ![7.5, 10, 15].includes(seconds) ? seconds : 12),
+        calendarDays: willysCalendar?.calendarDays ?? 366,
         seconds: seconds ?? 10,
         weeks: weeks ?? 12,
         months: end ? 0 : (months ?? 12),
-        days: willysDays ?? 1,
+        days: willysCalendar?.days ?? willysDays ?? 1,
       };
       if (this.staff)
         this.options = {
@@ -1887,13 +1969,14 @@ export default {
     selectStores(ids, willys) {
       if (this.willys && !willys) {
         this.period.months = 0;
-        if (this.period.pick && this.period.dates.length) {
-          this.period.start = this.period.dates[0];
-          this.period.end = this.period.dates.at(-1);
+        if (this.period.pick && this.pickedDates.length) {
+          this.period.start = this.pickedDates[0];
+          this.period.end = this.pickedDates.at(-1);
         } else
           this.period.end = campaignEnd(this.period.start, this.period.days);
         this.period.pick = "";
         this.period.dates = [];
+        this.period.weekDates = [];
       }
       this.ids = ids;
       this.willys = willys;
@@ -1934,16 +2017,38 @@ export default {
         if (next && count) this.counts[next] = (this.counts[next] || 0) + count;
       }
     },
-    resetOptions() {
-      this.options = initialOptions();
+    resetPrices() {
+      // Admin återställer specialpriser utan att ta bort kampanj eller säljarens rabatt.
+      const options = { ...this.options, unitPrices: {}, signTotals: {} };
+      for (const key of [
+        "customTotal",
+        "customMaterial",
+        "offerLabel",
+        "excludeCommission",
+      ])
+        delete options[key];
+      if (this.catalog.identity.role !== "admin")
+        for (const key of [
+          "campaignId",
+          "discountPct",
+          "discountKr",
+          "discountLabel",
+        ])
+          delete options[key];
+      this.options = options;
     },
     toggleWillys() {
       if (!this.willys) {
         if ([5, 20].includes(this.period.seconds)) this.period.seconds = 10;
         Object.assign(this.period, {
           days: 1,
+          willysCustomSeconds: [7.5, 10, 15].includes(this.period.seconds)
+            ? 12
+            : Math.min(this.period.seconds || 12, 15),
           pick: "",
           dates: [],
+          weekDates: [],
+          calendarStart: undefined,
           calendarDays: 366,
         });
       }
@@ -1980,6 +2085,15 @@ export default {
       this.sendError = "";
       this.copyFeedback = "";
       this.loading = !!payload.ids.length && payload.selection.end !== "";
+      if (this.willys && this.period.pick && !this.pickedDates.length) {
+        this.loading = false;
+        this.quote = null;
+        this.priceError =
+          this.period.pick === "weeks"
+            ? "Välj minst en hel vecka för rikspaketet."
+            : "Välj minst en dag för rikspaketet.";
+        return;
+      }
       if (!this.loading) {
         this.quote = null;
         if (payload.ids.length)
@@ -1988,7 +2102,15 @@ export default {
       }
       this.timer = setTimeout(async () => {
         try {
-          const next = await this.request("quote", payload);
+          const next = await this.request(
+            "quote",
+            this.willys
+              ? {
+                  ...payload,
+                  willysCustomSeconds: this.period.willysCustomSeconds,
+                }
+              : payload,
+          );
           if (this.payload === payload) this.quote = next;
         } catch (error) {
           if (this.payload === payload && error.status === 401 && this.staff) {

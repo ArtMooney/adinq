@@ -47,7 +47,7 @@
       >
         {{
           orgDigits
-            ? "Kontrollsiffran stämmer."
+            ? organizationType(orgDigits) + " · Kontrollsiffran stämmer."
             : orgIssue
               ? "Kontrollera organisationsnumret och dess kontrollsiffra."
               : "Ange 10 siffror."
@@ -150,6 +150,8 @@
 <script>
 import {
   organizationNumber,
+  organizationType,
+  formatSwedishPhone,
   companyFields,
 } from "#shared/price-picker/contact.js";
 import { termsVersion } from "#shared/price-picker/terms.js";
@@ -229,29 +231,16 @@ export default {
     } catch {}
   },
   methods: {
+    organizationType,
     blurField(key) {
-      if (key === "phone") this.formatPhone();
+      if (key === "phone")
+        this.form.phone = formatSwedishPhone(this.form.phone);
       if (key === "orgNr") {
         this.orgTouched = true;
         if (this.orgDigits)
           this.form.orgNr =
             this.orgDigits.slice(0, 6) + "-" + this.orgDigits.slice(6);
       }
-    },
-    formatPhone() {
-      const phone = this.form.phone || "";
-      if (!/^[+\d ()-]+$/.test(phone)) return;
-      const n = phone.replace(/[ ()-]/g, "").replace(/^(\+46|0046)/, "0");
-      if (/^07\d{8}$/.test(n))
-        this.form.phone = n.replace(
-          /^(\d{3})(\d{3})(\d{2})(\d{2})$/,
-          "$1-$2 $3 $4",
-        );
-      else if (/^0\d{7,9}$/.test(n))
-        this.form.phone = n.replace(
-          /^(08|0\d\d)(\d+)(\d{2})(\d{2})$/,
-          "$1-$2 $3 $4",
-        );
     },
     async save() {
       try {
@@ -272,6 +261,7 @@ export default {
           token,
         });
         Object.assign(this.form, data, {
+          phone: formatSwedishPhone(data.phone),
           accepted: false,
           authorized: false,
           terms: false,
