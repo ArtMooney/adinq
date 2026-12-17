@@ -308,7 +308,7 @@ definePageMeta({ keepalive: false });
               </button>
             </div>
             <button
-              v-if="quote && !loading && !priceError && !quote.quoteCount"
+              v-if="step === 3 && canProceed"
               class="w-full px-0 py-1 text-neutral-300 underline print:hidden"
               @click="$refs.summary.print()"
             >

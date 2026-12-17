@@ -47,10 +47,10 @@
             {{ store.screens === 1 ? "skärm" : "skärmar" }}
           </p>
         </div>
-        <span
+        <PricePickerOccupancyHint
           class="text-xs font-medium text-sky-200"
-          :title="'Utan kampanjen ' + pct(row.averageBase)"
-          >{{ pct(row.average) }} med film</span
+          :text="'Utan kampanjen ' + pct(row.averageBase)"
+          >{{ pct(row.average) }} med film</PricePickerOccupancyHint
         >
         <button
           type="button"

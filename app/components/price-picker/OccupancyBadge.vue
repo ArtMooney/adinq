@@ -1,8 +1,8 @@
 <template>
-  <span
+  <PricePickerOccupancyHint
     class="inline-flex shrink-0 items-center rounded border px-2 py-0.5 text-xs font-medium tabular-nums print:hidden"
     :class="colors[row?.color] || colors.gray"
-    :title="description"
+    :text="description"
   >
     <template v-if="!row || row.external">{{
       row?.external || "Extern"
@@ -11,7 +11,7 @@
       {{ row.today == null ? "Idag saknas data" : "Idag " + pct(row.today) }}
       <span v-if="row.over">&nbsp;· &gt;100 %</span>
     </template>
-  </span>
+  </PricePickerOccupancyHint>
 </template>
 
 <script>
