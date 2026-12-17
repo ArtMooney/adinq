@@ -7,10 +7,8 @@ definePageMeta({ keepalive: false });
 // Sidans omslag och navigering ligger utanför prisväljarens mall.
 useHead({
   bodyAttrs: {
-    class: [
-      "not-print:has-[#prisvaljare[data-light]]:bg-[#f6f7f9]",
+    class:
       "print:bg-white print:[&_#navbar]:hidden print:[&_div:has(>#prisvaljare)]:bg-white",
-    ],
   },
 });
 </script>
@@ -18,23 +16,7 @@ useHead({
 <template>
   <main
     id="prisvaljare"
-    :data-light="light || undefined"
     class="mx-auto w-full max-w-7xl px-4 py-10 sm:px-8 sm:py-16 print:[&~div]:hidden"
-    :class="
-      light && [
-        'not-print:bg-[#f6f7f9] not-print:text-[#16181d] not-print:scheme-light',
-        'not-print:[&_:is(h1,h2,h3,h4,label,summary,strong,a)]:text-[#242933]',
-        'not-print:[&_:is(.text-neutral-300,.text-neutral-400)]:text-[#242933]',
-        'not-print:[&_:is(.text-red-300,.text-red-400,.text-amber-100,.text-amber-200,.text-amber-300)]:text-[#96233b]',
-        'not-print:[&_.text-emerald-200]:text-[#046344]',
-        'not-print:[&_:is(.bg-neutral-800,.bg-neutral-900,dialog,input,textarea,select)]:bg-white',
-        'not-print:[&_:is(.bg-neutral-800,.bg-neutral-900,dialog,input,textarea,select)]:text-[#16181d]',
-        'not-print:[&_:is(input,textarea,select,details,aside,.border,.border-y,.border-t,.border-b)]:border-[#b9c1cb]',
-        'not-print:[&_button.transparent]:text-[#222733]',
-        'not-print:[&_button:where(.secondary,.white)]:bg-[#222733] not-print:[&_button:where(.secondary,.white)]:text-white',
-        'not-print:[&_button]:aria-pressed:bg-[#942536] not-print:[&_button]:aria-pressed:text-white',
-      ]
-    "
   >
     <div v-if="!catalog" class="py-24 text-center" role="status">
       <h1 class="h2">Prisväljaren</h1>
@@ -55,25 +37,17 @@ useHead({
         oförändrat. Om du skickar igen skapas ett nytt ärende.
       </p>
       <div
+        v-if="!documentView"
         class="mb-4 flex flex-wrap items-center justify-end gap-x-5 gap-y-1 print:hidden"
       >
-        <template v-if="!documentView">
-          <PricePickerHelp
-            :request="request"
-            :site="catalog.turnstileSite"
-            :preview="!!preview"
-            @reload="loadCatalog"
-          />
-          <button
-            type="button"
-            class="px-0 text-xs underline"
-            @click="showTerms"
-          >
-            Allmänna villkor
-          </button>
-        </template>
-        <button class="px-0 text-xs underline" @click="toggleTheme">
-          {{ light ? "Mörkt läge" : "Ljust läge" }}
+        <PricePickerHelp
+          :request="request"
+          :site="catalog.turnstileSite"
+          :preview="!!preview"
+          @reload="loadCatalog"
+        />
+        <button type="button" class="px-0 text-xs underline" @click="showTerms">
+          Allmänna villkor
         </button>
       </div>
       <PricePickerDocument
@@ -1095,7 +1069,6 @@ export default {
       period: initialPeriod(),
       counts: {},
       options: initialOptions(),
-      light: false,
       documentView: null,
       scroll: 0,
       copyFeedback: "",
@@ -1430,9 +1403,6 @@ export default {
     "period.seconds": "syncMaterials",
   },
   mounted() {
-    try {
-      this.light = localStorage.getItem("adinq.prisvaljare.theme") === "light";
-    } catch {}
     window.addEventListener("hashchange", this.openLink);
     if ("BroadcastChannel" in window) {
       this.channel = new BroadcastChannel("adinq-picker");
@@ -1522,15 +1492,6 @@ export default {
       const fields = companyFields(this.contactForm);
       this.choose(next);
       Object.assign(this.contactForm, fields);
-    },
-    toggleTheme() {
-      this.light = !this.light;
-      try {
-        localStorage.setItem(
-          "adinq.prisvaljare.theme",
-          this.light ? "light" : "dark",
-        );
-      } catch {}
     },
     printOffer() {
       window.print();

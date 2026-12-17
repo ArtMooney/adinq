@@ -91,7 +91,7 @@
             !i && firstColumn,
             selected.has(date)
               ? 'bg-white text-black'
-              : 'bg-neutral-700 hover:bg-neutral-600 in-data-light:bg-[#e5e7eb] in-data-light:text-black in-data-light:hover:bg-[#e5e7eb]',
+              : 'bg-neutral-700 hover:bg-neutral-600',
           ]"
           :aria-pressed="selected.has(date)"
           :aria-label="date"
