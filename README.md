@@ -60,6 +60,7 @@ npx wrangler d1 execute adinq --local --file=migrations/0009_remove_price_picker
 npx wrangler d1 execute adinq --local --file=migrations/0010_price_picker_offers.sql
 npx wrangler d1 execute adinq --local --file=migrations/0011_price_picker_booking_settings.sql
 npx wrangler d1 execute adinq --local --file=migrations/0012_price_picker_history_weeks.sql
+npx wrangler d1 execute adinq --local --file=migrations/0013_price_picker_staff_phone.sql
 ```
 
 For production, replace `--local` with `--remote` only for migrations that have
@@ -72,6 +73,9 @@ and `partner_email` to `price_picker_settings`. Existing rows default to
 non-binding enquiries with partner email disabled.
 Migration `0012` adds nullable `weeks` to `price_picker_sign_history` for
 fixed totals. Existing entries keep their unknown duration.
+Apply migration `0013` before deploying the staff phone field. It copies the
+phone number from `medarbetare` once if exactly one email matches, ignoring
+case. Subsequent edits to `medarbetare` do not affect the price picker.
 
 Large-screen records in `price_picker_locations.details` can include
 `broadcastHours` and `minViewsPerScreen`. Only staff see `fromPrice` with
@@ -166,11 +170,12 @@ Use the following sections in the ADinQ CMS. The labels match the Swedish interf
   Images under `cms-files/` in R2 are public by direct link. The catalog only
   returns image links for locations visible to the current role. Price imports
   preserve image assignments.
-- **Prisväljaren – behörigheter** — Enter each staff member's name, email and
-  role. Sales staff and administrators sign in through **Intern inloggning**
-  using a one-time code sent by email. Each account allows one active session
-  and grants access only to the price picker. Changing the email address or
-  role revokes the session.
+- **Prisväljaren – behörigheter** — Enter each staff member's name, email,
+  optional phone number and role. Offers and booking confirmations use the
+  phone number from this profile. Sales staff and administrators sign in
+  through **Intern inloggning** using a one-time code sent by email. Each
+  account allows one active session and grants access only to the price
+  picker. Changing the email address or role revokes the session.
 
 **Use only images approved for publication.** The CMS deletes the previous
 file when you replace an image. Local edits can affect production when both
@@ -229,9 +234,9 @@ Staff can preview a temporary copy of the wizard. Preview edits cannot be
 submitted or autosaved. Selecting a different medium keeps the company and
 contact fields in memory and clears consent, notes and campaign settings.
 A new customer offer clears the current selection and contact form while
-retaining the staff session and separately saved profile. The seller's
-optional phone number defaults to the employee record matching the verified
-email address and can be edited before creating the offer.
+retaining the staff session and separately saved profile. Manage the seller's
+phone number in **Prisväljaren – behörigheter**. Changes apply to new offers.
+Existing offers keep the contact details recorded when they were created.
 
 Staff can preview and print a preliminary offer after selecting a location.
 This creates no link or persisted offer. Staff create a shareable offer in

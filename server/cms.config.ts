@@ -150,6 +150,7 @@ export const fieldsConfig = {
       required: true,
       hidden: false,
     },
+    phone: { type: "text", label: "Telefon", required: false, hidden: false },
     role: pickerSelect("Behörighet i prisväljaren", [
       "Säljare",
       "Administratör",

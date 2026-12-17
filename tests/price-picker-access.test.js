@@ -163,6 +163,7 @@ function setup(t) {
     "0010_price_picker_offers",
     "0011_price_picker_booking_settings",
     "0012_price_picker_history_weeks",
+    "0013_price_picker_staff_phone",
   ]) {
     sql.exec(
       readFileSync(
@@ -1032,26 +1033,61 @@ test("Äldre offertformat går att öppna tills skärmen byter från film till s
   }
 });
 
+test("Offert och bokning använder säljarens CMS-nummer även när klienten skickar ett annat", async (t) => {
+  const { call, code, sql, messages } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const identity = async () => (await call(null, { cookie })).data.identity;
+  assert.equal(fieldsConfig.price_picker_staff.phone.required, false);
+  assert.equal((await call()).data.identity.phone, undefined);
+  sql.exec("DELETE FROM medarbetare");
+  assert.equal((await identity()).phone, "070-123 45 67");
+  sql.exec("UPDATE price_picker_staff SET phone='+46739876543' WHERE id=1");
+  assert.equal((await identity()).phone, "073-987 65 43");
+  const body = { ...proposal, sellerPhone: "070-111 11 11" };
+  for (const action of ["previewOffer", "offer"]) {
+    const { data } = await call(
+      { ...body, action, until },
+      { cookie },
+      campaign,
+    );
+    assert.match(data.document, /073-987 65 43/);
+    assert.doesNotMatch(data.document, /070-111 11 11/);
+  }
+  await call({ ...body, contact }, { cookie }, booking);
+  const confirmation = messages.find(
+    (mail) => mail.get("to") === contact.email,
+  );
+  assert.match(confirmation.get("text"), /Kontakt på ADinQ .*073-987 65 43/);
+  assert.doesNotMatch(confirmation.get("text"), /070-111 11 11/);
+});
+
+test("Saknat eller ogiltigt säljarnummer utelämnas utan att blockera offerten", async (t) => {
+  const { call, code, sql } = setup(t);
+  const { cookie } = await call(login(await code()));
+  for (const phone of [null, "felaktigt"]) {
+    sql.prepare("UPDATE price_picker_staff SET phone=? WHERE id=1").run(phone);
+    assert.equal((await call(null, { cookie })).data.identity.phone, "");
+    const { data } = await call(
+      { ...proposal, action: "previewOffer", until },
+      { cookie },
+      campaign,
+    );
+    assert.match(data.document, /^Säljare · Sälj · Test@example\.invalid$/m);
+  }
+});
+
 test("En separat offert kan begäras men saknade priser får inte bli bindande nollpriser", async (t) => {
   const { call, code, sql, messages } = setup(t);
   sql.exec(
     "UPDATE price_picker_staff SET role='Administratör' WHERE id=1; UPDATE price_picker_locations SET admin_only=1,details=json_set(details,'$.mediaType','storbild_offert') WHERE id='led'",
   );
   const { cookie } = await call(login(await code()));
-  const seller = (await call(null, { cookie })).data.identity;
-  assert.equal(seller.phone, "070-123 45 67");
-  assert.equal((await call()).data.identity.phone, undefined);
   const body = {
     ...proposal,
     expectedTotal: 2,
     action: "offer",
     until,
-    sellerPhone: seller.phone,
   };
-  await assert.rejects(
-    call({ ...body, sellerPhone: "abc" }, { cookie }, campaign),
-    { statusCode: 400 },
-  );
   const { data } = await call(body, { cookie }, campaign);
   assert.match(data.document, /Enligt separat offert/);
   assert.match(data.document, /Delsumma/);
@@ -1261,6 +1297,7 @@ test("Enskilda Willys-dagar följer med till partner och produktion utan mellanl
     assert.match(text, /Valda dagar · 2090-01-04, 2090-01-25/);
     assert.doesNotMatch(text, /2090-01-04 – 2090-01-25|23 kr/);
     assert.match(text, /PP - Partner/);
+    assert.match(text, /070-123 45 67/);
     assert.equal(text.includes("Egen butik"), action === "production");
   }
 });

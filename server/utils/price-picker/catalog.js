@@ -1,5 +1,3 @@
-import { sql } from "drizzle-orm";
-import { validPhone } from "#shared/price-picker/contact.js";
 import { price_picker_images as images } from "~~/server/db/schema";
 import { readPickerData } from "./data";
 import { validAddress } from "./communication";
@@ -149,13 +147,6 @@ export async function pickerCatalogue(db, identity) {
   };
   if (role !== "customer") {
     result.canContactPartner = !!partnerEmail;
-    const employee = await db.get(
-      sql`SELECT phone FROM medarbetare WHERE lower(email) = lower(${identity.email}) LIMIT 1`,
-    );
-    result.identity = {
-      ...identity,
-      phone: validPhone(employee?.phone) ? employee.phone : "",
-    };
     const loopSeconds = Number(pricing.butiksTvLoopSeconds);
     result.tvLoopSeconds =
       Number.isFinite(loopSeconds) && loopSeconds > 0 ? loopSeconds : 300;

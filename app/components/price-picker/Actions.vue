@@ -233,7 +233,6 @@ export default {
   props: {
     request: Function,
     staff: Boolean,
-    sellerPhone: String,
     partner: Boolean,
     portal: Boolean,
     step: Number,
@@ -270,7 +269,6 @@ export default {
       return JSON.stringify([
         this.payload,
         this.quote?.total,
-        this.sellerPhone,
         this.until,
         this.contact?.company,
         this.contact?.name,

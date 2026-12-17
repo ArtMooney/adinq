@@ -12,7 +12,6 @@ import { validLeadTime } from "~~/server/utils/price-picker/periods";
 import {
   clientIp,
   mailConfig,
-  sellerContact,
   verifyChallenge,
 } from "~~/server/utils/price-picker/communication";
 
@@ -24,11 +23,7 @@ export default defineEventHandler(async (event) => {
     return sendBookingCopy(event, db, config, body.token);
   const request = body?.offerToken
     ? await openOffer(event, db, config, body.offerToken)
-    : await validatePickerSelection(
-        db,
-        sellerContact(await pickerIdentity(event, db), body.sellerPhone),
-        body,
-      );
+    : await validatePickerSelection(db, await pickerIdentity(event, db), body);
   const { selection, quote } = request;
   if (!selection.materials?.length || !validLeadTime(quote))
     throw createError({

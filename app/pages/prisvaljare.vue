@@ -299,7 +299,7 @@ useHead({
                 </p>
                 <p v-if="staff">
                   Kontakt på ADinQ · {{ catalog.identity.name }} ·
-                  {{ catalog.identity.email }} {{ sellerPhone }}
+                  {{ catalog.identity.email }} {{ catalog.identity.phone }}
                 </p>
               </div>
               <PricePickerPortalInfo
@@ -353,30 +353,13 @@ useHead({
                 <strong>Kundvy</strong> · Du testar en kopia av offerten.
                 Ingenting sparas eller skickas.
               </p>
-              <div v-else class="flex flex-wrap items-center gap-4">
-                <p class="break-all">
-                  <strong>{{ catalog.identity.name }}</strong><br />{{
-                    catalog.identity.email
-                  }}
-                </p>
-                <label class="mb-0"
-                  >Säljarens telefon (valfritt)
-                  <input
-                    v-model.trim="sellerPhone"
-                    type="tel"
-                    autocomplete="off"
-                    maxlength="30"
-                    class="mt-1 block w-full py-2"
-                    :aria-invalid="phoneInvalid"
-                    @blur="sellerPhone = formatSwedishPhone(sellerPhone)"
-                  />
-                  <span
-                    v-if="phoneInvalid"
-                    class="mt-1 block text-xs text-red-300"
-                    >Kontrollera telefonnumret.</span
-                  >
-                </label>
-              </div>
+              <p v-else class="break-all">
+                <strong>{{ catalog.identity.name }}</strong><br />
+                {{ catalog.identity.email }}
+                <span v-if="catalog.identity.phone" class="whitespace-nowrap">
+                  · {{ catalog.identity.phone }}
+                </span>
+              </p>
               <div class="flex flex-wrap gap-3">
                 <button
                   class="secondary px-3"
@@ -793,7 +776,7 @@ useHead({
                   :profile-key="catalog.draftKey"
                   @print="showDocument"
                   :payments="quote?.payments || []"
-                  :disabled="!canProceed || sending || phoneInvalid"
+                  :disabled="!canProceed || sending"
                   :busy="sending"
                   :error="sendError"
                   @submit="send"
@@ -887,13 +870,11 @@ useHead({
                   v-show="!preview"
                   :disabled="
                     !!preview ||
-                    phoneInvalid ||
                     sending ||
                     (!!stores.length && (!quote || loading || !!priceError))
                   "
                   :request="request"
                   :staff="staff"
-                  :seller-phone="sellerPhone"
                   v-model:until="offerUntil"
                   :step="preview?.campaign.step ?? step"
                   :site="catalog.turnstileSite"
@@ -944,7 +925,6 @@ useHead({
                   !canProceed ||
                   !!preview ||
                   sending ||
-                  phoneInvalid ||
                   (!!catalog.turnstileSite && !contactForm.challenge)
                 "
               >
@@ -972,11 +952,7 @@ useHead({
 </template>
 
 <script>
-import {
-  companyFields,
-  formatSwedishPhone,
-  validPhone,
-} from "#shared/price-picker/contact.js";
+import { companyFields } from "#shared/price-picker/contact.js";
 import { termsText } from "#shared/price-picker/terms.js";
 import {
   bookingText,
@@ -1056,7 +1032,6 @@ export default {
       apiConfig: useRuntimeConfig().public,
       catalog: null,
       preview: null,
-      sellerPhone: "",
       matchDuration: true,
       campaignVersion: 0,
       unavailable: false,
@@ -1129,11 +1104,6 @@ export default {
     },
     editingStaff() {
       return this.staff && !this.preview;
-    },
-    phoneInvalid() {
-      return (
-        this.editingStaff && !!this.sellerPhone && !validPhone(this.sellerPhone)
-      );
     },
     binding() {
       return (
@@ -1420,7 +1390,6 @@ export default {
     window.removeEventListener("pageshow", this.onPageShow);
   },
   methods: {
-    formatSwedishPhone,
     togglePreview() {
       if (!this.staff || this.sending) return;
       if (this.preview) {
@@ -1631,7 +1600,7 @@ export default {
         text: offerDocument(summary, {
           ref: reference,
           customer: contact,
-          seller: { ...this.catalog.identity, phone: this.sellerPhone },
+          seller: this.catalog.identity,
           until: this.offerUntil,
           receipt: true,
         }),
@@ -1821,17 +1790,6 @@ export default {
     money: (value) => currency.format(value),
     request(path, body) {
       const { userName, userPass } = this.apiConfig;
-      if (
-        this.staff &&
-        this.sellerPhone &&
-        !body?.offerToken &&
-        (path === "booking" ||
-          (path === "campaign" &&
-            ["offer", "previewOffer", "partner", "production"].includes(
-              body.action,
-            )))
-      )
-        body = { ...body, sellerPhone: this.sellerPhone };
       return $fetch("/api/price-picker/" + path, {
         method: body ? "POST" : "GET",
         body,
@@ -1850,12 +1808,10 @@ export default {
       clearTimeout(this.sessionTimer);
       this.unavailable = false;
       this.catalog = null;
-      this.sellerPhone = "";
       this.choose("");
       try {
         this.catalog = await this.request("catalog");
         if (this.staff) {
-          this.sellerPhone = formatSwedishPhone(this.catalog.identity.phone);
           this.sessionTimer = setTimeout(
             this.loadCatalog,
             this.catalog.identity.sessionRemaining,
@@ -2158,8 +2114,7 @@ export default {
       this.$refs.wizard.scrollIntoView({ block: "start" });
     },
     async send(contact) {
-      if (this.preview || this.sending || this.phoneInvalid || !this.canProceed)
-        return;
+      if (this.preview || this.sending || !this.canProceed) return;
       this.sending = true;
       this.sendError = "";
       try {

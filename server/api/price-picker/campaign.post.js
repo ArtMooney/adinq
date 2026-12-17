@@ -14,7 +14,6 @@ import {
 import {
   clientIp,
   mailConfig,
-  sellerContact,
   validAddress,
   requireDelivery,
   safeField,
@@ -55,10 +54,7 @@ export default defineEventHandler(async (event) => {
   const db = await pickerRequest(event);
   const config = mailConfig(event);
   const body = await readBody(event);
-  const identity = sellerContact(
-    await pickerIdentity(event, db),
-    body?.sellerPhone,
-  );
+  const identity = await pickerIdentity(event, db);
   const action = body?.action;
   if (action === "openShare") {
     const shared = await openShare(event, db, config, body.token);

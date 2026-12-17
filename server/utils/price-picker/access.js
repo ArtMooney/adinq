@@ -1,3 +1,7 @@
+import {
+  formatSwedishPhone,
+  validPhone,
+} from "#shared/price-picker/contact.js";
 import { pickerHash } from "./hash";
 import { and, eq, gt } from "drizzle-orm";
 import { useDrizzle } from "~~/server/db/client";
@@ -49,6 +53,7 @@ export async function pickerIdentity(event, db) {
       role: staff.role,
       name: staff.title,
       email: staff.email,
+      phone: staff.phone,
       expiresAt: sessions.expiresAt,
     })
     .from(sessions)
@@ -66,6 +71,7 @@ export async function pickerIdentity(event, db) {
     role: user.role === "Administratör" ? "admin" : "sales",
     email: user.email,
     name: user.name,
+    phone: validPhone(user.phone) ? formatSwedishPhone(user.phone) : "",
     sessionRemaining: user.expiresAt - Date.now(),
   };
 }

@@ -209,6 +209,7 @@ const pickerFields = () => ({
 export const price_picker_staff = sqliteTable("price_picker_staff", {
   ...pickerFields(),
   email: text("email").notNull().unique(),
+  phone: text("phone"),
   role: text("role").notNull(),
 });
 

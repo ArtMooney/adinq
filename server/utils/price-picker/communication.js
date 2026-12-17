@@ -1,5 +1,4 @@
 import { createError } from "h3";
-import { validPhone } from "#shared/price-picker/contact.js";
 import { sendEmail } from "../mailgun/send-email.js";
 
 export function mailConfig(event) {
@@ -47,16 +46,6 @@ export async function verifyChallenge(event, token, config) {
     message:
       "Säkerhetskontrollen misslyckades. Vänta tills den är klar och försök igen.",
   });
-}
-
-export function sellerContact(identity, phone) {
-  if (identity.role === "customer" || !phone) return identity;
-  if (!validPhone(phone))
-    throw createError({
-      statusCode: 400,
-      message: "Kontrollera säljarens telefonnummer.",
-    });
-  return { ...identity, phone };
 }
 
 export function validAddress(value) {
