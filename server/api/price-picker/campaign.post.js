@@ -15,11 +15,11 @@ import {
   clientIp,
   deliveryConfig,
   mailConfig,
-  validAddress,
   requireDelivery,
   safeField,
   verifyChallenge,
 } from "~~/server/utils/price-picker/communication";
+import { validAddress } from "~~/server/utils/mailgun/email-settings";
 import { validLeadTime } from "~~/server/utils/price-picker/periods";
 import { reserveRequest } from "~~/server/utils/price-picker/booking";
 import { campaignText, locationPeriod } from "#shared/price-picker/document.js";
@@ -119,7 +119,7 @@ export default defineEventHandler(async (event) => {
     const name = advice ? safeField(body.name, 100, true) : null;
     const question = advice ? safeField(body.question ?? "", 500) : null;
     await verifyChallenge(event, body.challenge, config);
-    const mail = await deliveryConfig(db, config);
+    const mail = await deliveryConfig(db, config, { requireRecipient: advice });
     const ref = await reserve(
       body.email.toLowerCase(),
       advice ? (request?.quote.total ?? 0) : "share",
@@ -127,7 +127,7 @@ export default defineEventHandler(async (event) => {
     if (advice) {
       await requireDelivery(
         mail,
-        config.emailTo,
+        mail.to,
         "Rådgivning · " + ref,
         [
           name,

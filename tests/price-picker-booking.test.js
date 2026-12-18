@@ -14,14 +14,16 @@ function setup(t) {
       "utf8",
     ),
   );
+  for (const migration of ["0014_settings", "0016_settings_email_to"]) {
+    db.$client.exec(
+      readFileSync(
+        new URL(`../migrations/${migration}.sql`, import.meta.url),
+        "utf8",
+      ),
+    );
+  }
   db.$client.exec(
-    readFileSync(
-      new URL("../migrations/0014_settings.sql", import.meta.url),
-      "utf8",
-    ),
-  );
-  db.$client.exec(
-    "INSERT INTO settings (id, email_from) VALUES (1, 'mail@example.invalid')",
+    "INSERT INTO settings (id, email_from, email_to) VALUES (1, 'mail@example.invalid', 'owner@example.invalid')",
   );
   const messages = [];
   globalThis.$fetch = async (_, { body }) => {
@@ -37,7 +39,6 @@ function setup(t) {
     ip: "192.0.2.1",
     identity: { role: "customer" },
     config: {
-      emailTo: "owner@example.invalid",
       mailgunApiKey: "mock",
       cmsSessionPassword: "mock",
     },
@@ -110,12 +111,12 @@ test("En samtidig förfrågan levereras en gång och kundkvittot visar kampanj u
     messages.map((m) => m.get("from")),
     ["mail@example.invalid", "mail@example.invalid"],
   );
-  assert.equal(messages[0].get("to"), request.config.emailTo);
+  assert.equal(messages[0].get("to"), "owner@example.invalid");
   assert.equal(messages[0].get("h:Reply-To"), request.contact.email);
   assert.match(messages[0].get("text"), /2 × Paket/);
   assert.match(messages[0].get("text"), /Bara för mottagaren/);
   assert.equal(messages[1].get("to"), request.contact.email);
-  assert.equal(messages[1].get("h:Reply-To"), request.config.emailTo);
+  assert.equal(messages[1].get("h:Reply-To"), "owner@example.invalid");
   assert.ok(messages[1].get("text").includes(reference));
   assert.match(messages[1].get("text"), /2 × Paket/);
   assert.doesNotMatch(messages[1].get("text"), /Så fungerar Portalen/);
@@ -132,6 +133,29 @@ test("En samtidig förfrågan levereras en gång och kundkvittot visar kampanj u
   await assert.rejects(sendBooking({ ...request, ip: "192.0.2.2" }), {
     statusCode: 429,
   });
+});
+
+test("Ogiltig mottagare i CMS stoppar utskick före reservation", async (t) => {
+  const { request, messages } = setup(t);
+  for (const recipient of [
+    "",
+    "  ",
+    "fel",
+    "owner@example.invalid,other@example.invalid",
+    "mail@example.invalid\nBcc: extra@example.invalid",
+  ]) {
+    request.db.$client
+      .prepare("UPDATE settings SET email_to = ?")
+      .run(recipient);
+    await assert.rejects(sendBooking(request), { statusCode: 503 });
+  }
+  assert.equal(messages.length, 0);
+  assert.equal(
+    request.db.$client
+      .prepare("SELECT count(*) AS n FROM price_picker_requests")
+      .get().n,
+    0,
+  );
 });
 
 test("En ogiltig avsändare stoppar mejl innan förfrågan reserveras", async (t) => {

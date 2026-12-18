@@ -10,8 +10,8 @@ import {
   deliveryConfig,
   requireDelivery,
   safeField,
-  validAddress,
 } from "./communication.js";
+import { validAddress } from "../mailgun/email-settings.js";
 import { campaignText } from "#shared/price-picker/document.js";
 import { pickerHash } from "./hash.js";
 import { sealPickerData, unsealPickerData } from "./sealed.js";
@@ -134,8 +134,8 @@ function requestText(contact, request, summary) {
 export async function sendBooking(request) {
   const { db, ip, config, quote, binding } = request;
   const contact = contactDetails(request.contact, request.periods);
-  const { emailTo, mailgunApiKey, cmsSessionPassword } = config;
-  if (!emailTo || !mailgunApiKey || !cmsSessionPassword) {
+  const { mailgunApiKey, cmsSessionPassword } = config;
+  if (!mailgunApiKey || !cmsSessionPassword) {
     throw createError({
       statusCode: 503,
       message: "Bokningsförfrågningar är tillfälligt avstängda.",
@@ -150,7 +150,7 @@ export async function sendBooking(request) {
     );
   const summary = campaignText({ ...request, booking: true });
   const message = requestText(contact, request, summary);
-  const mail = await deliveryConfig(db, config);
+  const mail = await deliveryConfig(db, config, { requireRecipient: true });
   const reference = await reserveRequest(
     db,
     cmsSessionPassword,
@@ -163,7 +163,7 @@ export async function sendBooking(request) {
   const seller =
     request.identity.role !== "customer" ? request.identity.email : null;
   const receiptReplyTo =
-    validAddress(seller) && /@adinq\.se$/i.test(seller) ? seller : emailTo;
+    validAddress(seller) && /@adinq\.se$/i.test(seller) ? seller : mail.to;
   // Prepare the optional copy before sending. A failed copy must never cause
   // the browser to retry an order already accepted by Mailgun.
   const copyToken = request.event
@@ -175,7 +175,7 @@ export async function sendBooking(request) {
         replyTo: contact.email,
       })
     : undefined;
-  await requireDelivery(mail, emailTo, subject, message, contact.email);
+  await requireDelivery(mail, mail.to, subject, message, contact.email);
   const confirmation = binding
     ? "Tack för din beställning. Du har godkänt ADinQ:s allmänna villkor och bekräftat din behörighet."
     : "Tack för din förfrågan! Vi återkommer till dig. Ingen bokning har gjorts.";
@@ -212,7 +212,7 @@ export async function sendBooking(request) {
     receiptReplyTo,
   );
   const copied =
-    seller && seller.toLowerCase() !== emailTo.toLowerCase()
+    seller && seller.toLowerCase() !== mail.to.toLowerCase()
       ? validAddress(seller) &&
         (await deliver(
           mail,
@@ -237,7 +237,7 @@ export async function sendBooking(request) {
 export async function sendBookingCopy(event, db, config, token) {
   const { reference, subject, message, seller, replyTo } =
     await unsealPickerData(event, config, "copy", token);
-  const mail = await deliveryConfig(db, config);
+  const mail = await deliveryConfig(db, config, { requireRecipient: true });
   const result = await db.get(sql`
     INSERT INTO price_picker_requests (ref, client, fingerprint, created_at)
     SELECT 'copy-' || ref, 'copy-' || client, 'copy-' || fingerprint, created_at
@@ -251,11 +251,11 @@ export async function sendBookingCopy(event, db, config, token) {
       message: "Kopian har redan begärts eller tiden har gått ut.",
     });
   const title = "Extra kopia · " + subject;
-  await requireDelivery(mail, config.emailTo, title, message, replyTo);
+  await requireDelivery(mail, mail.to, title, message, replyTo);
   if (
     seller &&
     validAddress(seller) &&
-    seller.toLowerCase() !== config.emailTo.toLowerCase()
+    seller.toLowerCase() !== mail.to.toLowerCase()
   ) {
     const active = await db.get(
       sql`SELECT 1 FROM price_picker_staff WHERE email = ${seller} AND role IN ('Säljare', 'Administratör')`,

@@ -26,7 +26,6 @@ export default defineNuxtConfig({
     cmsSessionPassword: "",
     pickerTurnstileSecret: "",
     pickerTurnstileSite: "",
-    emailTo: process.env.NUXT_EMAIL_TO,
     unsubscribeTo: process.env.NUXT_UNSUBSCRIBE_TO,
     userName: process.env.NUXT_USERNAME,
     userPass: process.env.NUXT_USERPASS,

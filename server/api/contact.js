@@ -1,5 +1,5 @@
 import { useDrizzle } from "~~/server/db/client.ts";
-import { getEmailFrom } from "../utils/mailgun/email-from.js";
+import { getEmailSettings } from "../utils/mailgun/email-settings.js";
 import { sendEmail } from "../utils/mailgun/send-email.js";
 import { messageEmailBody } from "../content/message-email-body.js";
 import { messageContact } from "../content/message-contact.js";
@@ -27,9 +27,10 @@ export default defineEventHandler(async (event) => {
   }
 
   const db = useDrizzle(event.context.cloudflare.env.DB);
+  const { from, to } = await getEmailSettings(db, { requireRecipient: true });
   const toOwner = await sendEmail(
-    await getEmailFrom(db),
-    config.emailTo,
+    from,
+    to,
     "Kontakt via hemsidan",
     await messageEmailBody(formDataJson),
     config.mailgunApiKey,
@@ -43,7 +44,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const toContact = await sendEmail(
-    config.emailTo,
+    to,
     formDataJson.email,
     "Tack för att ni kontaktat ADinQ!",
     await messageContact(),

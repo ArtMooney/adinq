@@ -1,6 +1,6 @@
 import { price_picker_images as images } from "~~/server/db/schema";
 import { readPickerData } from "./data";
-import { validAddress } from "./communication";
+import { validAddress } from "../mailgun/email-settings.js";
 import { canAccess, maxFilmSeconds } from "./pricing";
 import { isPartner } from "#shared/price-picker/schedule.js";
 import { pickerHash } from "./hash";

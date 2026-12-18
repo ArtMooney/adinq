@@ -20,13 +20,21 @@ Set a separate secret in each Cloudflare Pages production/preview environment
 before deploying. The site's middleware removes the old `loginStore` credential
 cookie, so administrators must log in again after the upgrade.
 
-Apply `migrations/0014_settings.sql` and then
-`migrations/0015_settings_admin.sql` once per environment. In `/admin`, open
-**Settings → E-post** and set the sender address before sending mail.
-The site reads `settings.email_from` from the row with `id = 1`.
-CMS password emails, price picker emails and notifications from the contact
-and unsubscribe forms use this sender. The contact form still sends its
-confirmation from `NUXT_EMAIL_TO`.
+Apply missing migrations `0014_settings.sql`, `0015_settings_admin.sql` and
+`0016_settings_email_to.sql` in order, once per database. In `/admin`, open
+**Settings → E-post** and set both addresses on the row with `id = 1`.
+Migration 0016 leaves the new recipient blank until configured. When upgrading,
+copy the previous recipient into this field before deploying the new code.
+
+- `settings.email_from` sends CMS password emails, price picker emails and
+  notifications from the contact and unsubscribe forms.
+- `settings.email_to` receives contact messages, booking requests, orders,
+  internal copies and advice requests. It also sends contact confirmations
+  and receives replies to booking receipts when no ADinQ seller address applies.
+
+Local development sends real mail to the configured addresses. Use the
+automated tests for simulated delivery.
+
 The CMS sending domain
 defaults to `mg.framecore.se`. Use `NUXT_CMS_MAILGUN_DOMAIN` to change the domain
 and `NUXT_CMS_MAILGUN_BASE_URL` to change the API endpoint (default `https://api.eu.mailgun.net`).
@@ -265,7 +273,7 @@ view includes the schedule and commission breakdown.
 
 ### Booking requests and tests
 
-Check the sender in **Settings → E-post**, `NUXT_EMAIL_TO`, `NUXT_MAILGUN_API_KEY` and
+Check both addresses in **Settings → E-post**, `NUXT_MAILGUN_API_KEY` and
 `NUXT_CMS_SESSION_PASSWORD` in the target environment. The server recalculates
 the price and sends the full request to ADinQ, a customer-facing campaign
 summary and reference to the customer, and a copy to the verified seller
@@ -278,7 +286,7 @@ It uses the original message and reference, with a sealed token and a
 single-use record in `price_picker_requests`. There is no automatic
 reservation in Grassfish.
 
-All mail uses Mailgun. Advice requests go to `NUXT_EMAIL_TO`, with or
+All mail uses Mailgun. Advice requests go to `settings.email_to`, with or
 without a campaign selection. Portal text and material links go to ADinQ
 Production. The browser cannot override internal or partner recipients.
 

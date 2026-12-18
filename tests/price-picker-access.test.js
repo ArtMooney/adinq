@@ -15,7 +15,7 @@ import {
 const server = new URL("../server/", import.meta.url);
 const hooks = registerHooks({
   resolve(id, context, next) {
-    if (id === "~~/server/db/client")
+    if (id === "~~/server/db/client" || id === "~~/server/db/client.ts")
       return {
         shortCircuit: true,
         url: "data:text/javascript,export const useDrizzle = db => db",
@@ -33,7 +33,6 @@ const hooks = registerHooks({
 const config = {
   userName: "mock",
   userPass: "mock",
-  emailTo: "bookings@example.invalid",
   public: { publicSiteUrl: "https://example.invalid" },
   mailgunApiKey: "mock",
   cmsSessionPassword: "test-only-campaign-draft-key-longer-than-32",
@@ -51,6 +50,7 @@ for (const name of [
   globalThis[name] = h3[name];
 globalThis.useRuntimeConfig = () => config;
 const { fieldsConfig } = await import("../server/cms.config.ts");
+const { default: contactForm } = await import("../server/api/contact.js");
 const { default: session } =
   await import("../server/api/price-picker/session.post.js");
 const { default: catalog } =
@@ -165,6 +165,7 @@ function setup(t) {
     "0013_price_picker_staff_phone",
     "0014_settings",
     "0015_settings_admin",
+    "0016_settings_email_to",
   ]) {
     sql.exec(
       readFileSync(
@@ -174,7 +175,7 @@ function setup(t) {
     );
   }
   sql.exec(
-    "INSERT INTO settings (id, email_from) VALUES (1, 'Sender <sender@example.invalid>')",
+    "INSERT INTO settings (id, email_from, email_to) VALUES (1, 'Sender <sender@example.invalid>', 'bookings@example.invalid')",
   );
   const messages = [];
   globalThis.$fetch = async (_, { body }) => {
@@ -218,7 +219,7 @@ function setup(t) {
     assert.equal(mail.get("to"), "Test@example.invalid");
     return mail.get("text").match(/\b[a-f0-9]{12}\b/)[0];
   }
-  return { sql, messages, call, code };
+  return { db, sql, messages, call, code };
 }
 
 test("CMS-valen matchar databasens standardvärden och bara översta raden styr bokningsläget", async (t) => {
@@ -936,10 +937,10 @@ test("Offert är knuten till säljare, ursprungsval och slutdatum. Kundvyn sakna
   await call(order, {}, booking);
   assert.deepEqual(
     messages.slice(-3).map((x) => x.get("to")),
-    [config.emailTo, contact.email, "Test@example.invalid"],
+    ["bookings@example.invalid", contact.email, "Test@example.invalid"],
   );
   assert.match(messages.at(-2).get("text"), /48 kr/);
-  assert.equal(messages.at(-2).get("h:Reply-To"), config.emailTo);
+  assert.equal(messages.at(-2).get("h:Reply-To"), "bookings@example.invalid");
   assert.doesNotMatch(messages.at(-2).get("text"), /invoice|999999|tier/);
   sql.exec(
     "UPDATE price_picker_prices SET rates='99' WHERE category='storbild'",
@@ -1379,7 +1380,9 @@ test("En extra intern kopia kan bara begäras en gång med originalets text och 
   const { data } = await call({ ...proposal, contact }, {}, booking);
   assert.ok(data.copyToken);
   assert.equal(messages[0].get("from"), "Sender <sender@example.invalid>");
-  sql.exec("UPDATE settings SET email_from = 'changed@example.invalid'");
+  sql.exec(
+    "UPDATE settings SET email_from = 'changed@example.invalid', email_to = 'new@example.invalid'",
+  );
   assert.doesNotMatch(data.copyToken, /Test AB|invoice|customer/);
   const copy = {
     action: "copy",
@@ -1395,7 +1398,7 @@ test("En extra intern kopia kan bara begäras en gång med originalets text och 
   await assert.rejects(call(copy, {}, booking), { statusCode: 410 });
   assert.equal(messages.length, 3);
   assert.equal(messages[2].get("from"), "changed@example.invalid");
-  assert.equal(messages[2].get("to"), config.emailTo);
+  assert.equal(messages[2].get("to"), "new@example.invalid");
   assert.equal(messages[2].get("h:Reply-To"), contact.email);
   assert.equal(messages[2].get("text"), messages[0].get("text"));
   assert.equal(
@@ -1440,6 +1443,41 @@ test("Mejlad kampanjlänk skapas av servern och saknar fritext och fakturauppgif
   assert.deepEqual(restored.data.selection, proposal.selection);
   await assert.rejects(call(data, {}, campaign), { statusCode: 429 });
 });
+test("Kontaktformulär och tackmejl använder mottagaren från CMS", async (t) => {
+  const { db, sql, messages } = setup(t);
+  assert.equal(fieldsConfig.settings.emailTo.type, "email");
+  assert.equal(fieldsConfig.settings.emailTo.required, true);
+  globalThis.readFormData = async () =>
+    new Map([
+      ["email", "visitor@example.invalid"],
+      ["message", "Test"],
+      ["emailTo", "ignored@example.invalid"],
+    ]);
+  t.after(() => delete globalThis.readFormData);
+  const event = h3.createEvent({
+    headers: { authorization: "Basic " + btoa("mock:mock") },
+  });
+  event.context.cloudflare = { env: { DB: db } };
+  sql.exec("UPDATE settings SET email_to = ''");
+  await assert.rejects(contactForm(event), { statusCode: 503 });
+  assert.equal(messages.length, 0);
+  sql.exec("UPDATE settings SET email_to = ' contact@example.invalid '");
+  await contactForm(event);
+  assert.deepEqual(
+    messages.map((m) => [m.get("from"), m.get("to")]),
+    [
+      ["Sender <sender@example.invalid>", "contact@example.invalid"],
+      ["contact@example.invalid", "visitor@example.invalid"],
+    ],
+  );
+});
+
+test("Inloggningskoder kräver ingen intern mottagare", async (t) => {
+  const { sql, code } = setup(t);
+  sql.exec("UPDATE settings SET email_to = ''");
+  await code();
+});
+
 test("Rådgivning kan begäras före första platsvalet", async (t) => {
   const { call, messages } = setup(t);
   await call(
@@ -1453,7 +1491,7 @@ test("Rådgivning kan begäras före första platsvalet", async (t) => {
     {},
     campaign,
   );
-  assert.equal(messages[0].get("to"), config.emailTo);
+  assert.equal(messages[0].get("to"), "bookings@example.invalid");
   assert.equal(messages[0].get("from"), "Sender <sender@example.invalid>");
   assert.match(messages[0].get("text"), /Kan jag välja andra datum/);
 });
@@ -1524,7 +1562,7 @@ test("Rådgivning skickas endast internt och skyddas av Turnstile när aktiverat
   );
   await call({ ...data, challenge: "advice-ok" }, {}, campaign);
   assert.equal(messages.length, 1);
-  assert.equal(messages[0].get("to"), config.emailTo);
+  assert.equal(messages[0].get("to"), "bookings@example.invalid");
 });
 test("Admin kan spara och läsa priser för offertskyltar. Andra roller nekas", async (t) => {
   const { call, code, sql } = setup(t);

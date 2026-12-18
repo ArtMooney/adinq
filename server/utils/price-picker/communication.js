@@ -1,5 +1,5 @@
 import { createError } from "h3";
-import { getEmailFrom } from "../mailgun/email-from.js";
+import { getEmailSettings, validAddress } from "../mailgun/email-settings.js";
 import { sendEmail } from "../mailgun/send-email.js";
 
 export function mailConfig(event) {
@@ -49,15 +49,6 @@ export async function verifyChallenge(event, token, config) {
   });
 }
 
-export function validAddress(value) {
-  return (
-    typeof value === "string" &&
-    value.length <= 254 &&
-    /^[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/i.test(
-      value,
-    )
-  );
-}
 export function safeField(value, max = 100, required = false) {
   if (
     typeof value !== "string" ||
@@ -71,8 +62,11 @@ export function safeField(value, max = 100, required = false) {
     });
   return value.trim();
 }
-export async function deliveryConfig(db, config) {
-  return { from: await getEmailFrom(db), apiKey: config.mailgunApiKey };
+export async function deliveryConfig(db, config, options) {
+  return {
+    ...(await getEmailSettings(db, options)),
+    apiKey: config.mailgunApiKey,
+  };
 }
 
 export async function deliver({ from, apiKey }, to, subject, text, replyTo) {

@@ -9,7 +9,7 @@ import {
   pickerCookie,
   pickerCookieOptions,
 } from "~~/server/utils/price-picker/access";
-import { getEmailFrom } from "~~/server/utils/mailgun/email-from";
+import { getEmailSettings } from "~~/server/utils/mailgun/email-settings";
 import { sendEmail } from "~~/server/utils/mailgun/send-email";
 
 export default defineEventHandler(async (event) => {
@@ -45,7 +45,7 @@ export default defineEventHandler(async (event) => {
     .get();
   const now = Date.now();
   if (body.action === "request") {
-    const emailFrom = await getEmailFrom(db);
+    const { from: emailFrom } = await getEmailSettings(db);
     if (user) {
       const code = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
       const fields = {

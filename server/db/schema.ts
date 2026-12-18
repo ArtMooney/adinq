@@ -267,6 +267,7 @@ export const settings = sqliteTable(
   {
     id: integer("id").primaryKey(),
     emailFrom: text("email_from").notNull(),
+    emailTo: text("email_to").notNull().default(""),
     title: text("title").notNull().default("E-post"),
     sortOrder: integer("sort_order").default(0).notNull(),
     createdAt: text("created_at")

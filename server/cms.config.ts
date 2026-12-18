@@ -297,6 +297,12 @@ export const fieldsConfig = {
       required: true,
       hidden: false,
     },
+    emailTo: {
+      type: "email",
+      label: "Mottagare för kontaktformulär, bokningar och rådgivning",
+      required: true,
+      hidden: false,
+    },
     sortOrder: { type: "integer", label: "", required: true, hidden: true },
     createdAt: { type: "date", label: "", required: true, hidden: true },
     updatedAt: { type: "date", label: "", required: true, hidden: true },
