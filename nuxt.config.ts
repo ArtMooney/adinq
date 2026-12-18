@@ -1,5 +1,9 @@
 import tailwindcss from "@tailwindcss/vite";
 
+// Keep the existing Pages project building dist/ during the Worker migration.
+const isPages = process.env.CF_PAGES === "1";
+const branch = process.env.WORKERS_CI_BRANCH || process.env.CF_PAGES_BRANCH;
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: "2025-11-24",
@@ -13,7 +17,11 @@ export default defineNuxtConfig({
   },
 
   nitro: {
-    preset: "cloudflare_pages",
+    preset: isPages ? "cloudflare_pages" : "cloudflare_module",
+    cloudflare: {
+      deployConfig: !isPages,
+      nodeCompat: !isPages,
+    },
     prerender: {
       crawlLinks: false,
       ignore: [],
@@ -71,27 +79,8 @@ export default defineNuxtConfig({
     },
   },
 
-  robots: {
-    rules: () => {
-      if (process.env.CF_PAGES_BRANCH !== "main") {
-        return [
-          {
-            userAgent: "*",
-            disallow: "/",
-          },
-        ];
-      }
-
-      return [
-        {
-          userAgent: "*",
-          allow: "/",
-        },
-      ];
-    },
-  },
-
   site: {
+    indexable: branch === "main",
     url: process.env.NUXT_PUBLIC_SITE_URL || process.env.CF_PAGES_URL,
   },
 

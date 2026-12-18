@@ -1,9 +1,32 @@
 # ADinQ website
 
 Use Node.js 24 LTS (24.15 or newer). Run `nvm use` and `npm ci` before building.
-Set the Cloudflare Pages build environment to Node.js 24 as well (`NODE_VERSION=24`).
-
 See [package.json](./package.json) for development and build scripts.
+
+## Cloudflare Workers
+
+Use the repository root (`/`) and `NODE_VERSION=24` in both Workers Builds tabs.
+
+| Tab                            | Build command   | Command after build    |
+| ------------------------------ | --------------- | ---------------------- |
+| Production (`main`)            | `npm run build` | `npx wrangler deploy`  |
+| Previews Base (other branches) | `npm run build` | `npx wrangler preview` |
+
+Nitro writes `.wrangler/deploy/config.json` pointing to `.output/server/wrangler.json`.
+Run `npx wrangler deploy --dry-run` from the root after building to verify the
+bundle locally. The existing Pages project still builds `dist/` when `CF_PAGES=1`.
+Only builds from `main` allow indexing.
+
+Set `NUXT_PUBLIC_IMAGE_BASE_URL`, `NUXT_PUBLIC_SITE_URL`, `NUXT_USERNAME`,
+`NUXT_USERPASS` and the matching `NUXT_PUBLIC_USERNAME` and
+`NUXT_PUBLIC_USERPASS` at build time in both tabs. The Basic Auth pair is
+public in the browser. Use separate Worker runtime secrets for mail, CMS
+sessions and the price picker in production and Previews Base (see below).
+
+**Previews share production data.** Both `DB` and `FILES` point to `adinq`
+in [wrangler.toml](./wrangler.toml). Preview edits, uploads and deletions
+affect the live site. Set `NUXT_DEV_MAIL_TO` to a private test inbox for
+previews before enabling mail. This redirects mail only.
 
 ## CMS
 
@@ -17,7 +40,7 @@ The existing `NUXT_USERNAME` / `NUXT_USERPASS` and matching public variables
 remain supported. Set `NUXT_CMS_SESSION_PASSWORD` to a random secret of at least
 32 characters, generated with `openssl rand -hex 32`. This key protects CMS
 sessions. Keep it stable and private.
-Set a separate secret in each Cloudflare Pages production/preview environment
+Set a separate secret in each Cloudflare production/preview environment
 before deploying. The site's middleware removes the old `loginStore` credential
 cookie, so administrators must log in again after the upgrade.
 
@@ -69,7 +92,7 @@ HTML or scripts to update the site.
 ### Price picker secret
 
 Set `NUXT_PICKER_SECRET` in your local `.env` and as an encrypted secret in
-Cloudflare Pages **Preview** and **Production** before deploying. Run
+Cloudflare **Previews Base** and **Production** before deploying. Run
 `openssl rand -hex 32` separately for each environment. Keep each value
 private and stable across deployments, including the move to Workers.
 The picker never falls back to `NUXT_CMS_SESSION_PASSWORD`.
@@ -338,9 +361,8 @@ electronic signature provider.
 ### Turnstile for the price picker
 
 Use Turnstile **only in production** (`www.adinq.se`). Leave both Turnstile keys unset
-for local development and Pages Preview (`adinq.pages.dev` and its branch
-subdomains). Honeypot, rate and duplicate checks still apply. Setting only
-one key blocks submissions.
+for local development and preview deployments. Honeypot, rate and duplicate
+checks still apply. Setting only one key blocks submissions.
 
 For a temporary Preview test, allow the exact branch hostname, set both
 Turnstile keys in Preview and set `NUXT_DEV_MAIL_TO` to a private test inbox.
@@ -354,7 +376,7 @@ advice requests, select **Non-Interactive** when
 The sitekey determines the mode. The form shows the check and waits for it
 to finish before enabling submission.
 
-In the Pages production environment, set `NUXT_PICKER_TURNSTILE_SITE` to
+In the production environment, set `NUXT_PICKER_TURNSTILE_SITE` to
 the widget's sitekey and store `NUXT_PICKER_TURNSTILE_SECRET` as a server-only
 secret.
 
