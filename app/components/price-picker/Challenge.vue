@@ -10,20 +10,24 @@
 <script>
 let loader;
 function ready() {
-  if (window.turnstile) return Promise.resolve(window.turnstile);
+  if (window.turnstile?.render) return Promise.resolve(window.turnstile);
   if (!loader)
     loader = new Promise((resolve, reject) => {
       const script = document.createElement("script");
       script.src =
         "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
       script.async = true;
-      script.onload = () =>
-        window.turnstile.ready(() => resolve(window.turnstile));
-      script.onerror = () => {
+      const fail = () => {
         loader = null;
         script.remove();
         reject();
       };
+      // Async scripts must use the load event instead of turnstile.ready().
+      script.onload = () => {
+        if (window.turnstile?.render) resolve(window.turnstile);
+        else fail();
+      };
+      script.onerror = fail;
       document.head.appendChild(script);
     });
   return loader;
