@@ -325,8 +325,8 @@ useHead({
                 Skriv ut eller spara som PDF
               </button>
               <button class="secondary px-3" @click="copySummary">
-                Kopiera sammanställning</button
-              ><span role="status">{{ copyFeedback }}</span>
+                Kopiera sammanställning
+              </button>
               <button
                 v-if="choices.length > 1"
                 class="secondary px-3"
@@ -338,6 +338,9 @@ useHead({
                 Ny kampanj
               </button>
             </div>
+            <p role="status" class="min-h-5 text-sm print:hidden">
+              {{ copyFeedback }}
+            </p>
           </div>
           <div
             v-else
