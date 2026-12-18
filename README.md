@@ -318,8 +318,10 @@ electronic signature provider.
 
 ### Turnstile for the price picker
 
-Leave both Turnstile keys empty for local development. Honeypot, rate and
-duplicate checks still apply. Setting only one key blocks submissions.
+Use Turnstile **only in production** (`www.adinq.se`). Leave both keys unset
+for local development and Pages Preview (`adinq.pages.dev` and its branch
+subdomains). Honeypot, rate and duplicate checks still apply. Setting only
+one key blocks submissions.
 
 To enable automatic checks for booking requests, campaign link emails and
 advice requests, select **Non-Interactive** when
@@ -327,10 +329,13 @@ advice requests, select **Non-Interactive** when
 The sitekey determines the mode. The form shows the check and waits for it
 to finish before enabling submission.
 
-Use separate widgets for Preview (`adinq.pages.dev`, including branch
-subdomains) and Production (`www.adinq.se`). Set the matching pair in each
-Pages environment. Put the sitekey in `NUXT_PICKER_TURNSTILE_SITE` and store
-`NUXT_PICKER_TURNSTILE_SECRET` as a server-only secret.
+In the Pages production environment, set `NUXT_PICKER_TURNSTILE_SITE` to
+the widget's sitekey and store `NUXT_PICKER_TURNSTILE_SECRET` as a server-only
+secret.
+
+When migrating to Cloudflare Workers, reuse the same widget and configure
+both keys on the production Worker. As long as the hostname remains
+`www.adinq.se`, the widget settings can stay unchanged.
 
 Run `node --test tests/*.test.js` with no keys. The tests use synthetic
 contacts, in-memory SQLite and mocked Mailgun and Turnstile responses.
