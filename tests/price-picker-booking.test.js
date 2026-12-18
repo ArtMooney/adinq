@@ -14,6 +14,15 @@ function setup(t) {
       "utf8",
     ),
   );
+  db.$client.exec(
+    readFileSync(
+      new URL("../migrations/0014_settings.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  db.$client.exec(
+    "INSERT INTO settings (id, email_from) VALUES (1, 'mail@example.invalid')",
+  );
   const messages = [];
   globalThis.$fetch = async (_, { body }) => {
     messages.push(body);
@@ -28,7 +37,6 @@ function setup(t) {
     ip: "192.0.2.1",
     identity: { role: "customer" },
     config: {
-      emailFrom: "mail@example.invalid",
       emailTo: "owner@example.invalid",
       mailgunApiKey: "mock",
       cmsSessionPassword: "mock",
@@ -98,6 +106,10 @@ test("En samtidig förfrågan levereras en gång och kundkvittot visar kampanj u
   ).value;
   assert.equal(confirmed, true);
   assert.equal(messages.length, 2);
+  assert.deepEqual(
+    messages.map((m) => m.get("from")),
+    ["mail@example.invalid", "mail@example.invalid"],
+  );
   assert.equal(messages[0].get("to"), request.config.emailTo);
   assert.equal(messages[0].get("h:Reply-To"), request.contact.email);
   assert.match(messages[0].get("text"), /2 × Paket/);
@@ -120,6 +132,28 @@ test("En samtidig förfrågan levereras en gång och kundkvittot visar kampanj u
   await assert.rejects(sendBooking({ ...request, ip: "192.0.2.2" }), {
     statusCode: 429,
   });
+});
+
+test("En ogiltig avsändare stoppar mejl innan förfrågan reserveras", async (t) => {
+  const { request, messages } = setup(t);
+  for (const sender of [
+    "  ",
+    "mail@example.invalid\nBcc: extra@example.invalid",
+  ]) {
+    request.db.$client
+      .prepare("UPDATE settings SET email_from = ?")
+      .run(sender);
+    await assert.rejects(sendBooking(request), { statusCode: 503 });
+  }
+  request.db.$client.exec("DELETE FROM settings");
+  await assert.rejects(sendBooking(request), { statusCode: 503 });
+  assert.equal(messages.length, 0);
+  assert.equal(
+    request.db.$client
+      .prepare("SELECT count(*) AS n FROM price_picker_requests")
+      .get().n,
+    0,
+  );
 });
 
 test("Svar på kvittot går till ADinQ-säljaren och svar på interna kopior till kunden", async (t) => {

@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { createError } from "h3";
 import {
   deliver,
+  deliveryConfig,
   requireDelivery,
   safeField,
   validAddress,
@@ -133,8 +134,8 @@ function requestText(contact, request, summary) {
 export async function sendBooking(request) {
   const { db, ip, config, quote, binding } = request;
   const contact = contactDetails(request.contact, request.periods);
-  const { emailFrom, emailTo, mailgunApiKey, cmsSessionPassword } = config;
-  if (!emailFrom || !emailTo || !mailgunApiKey || !cmsSessionPassword) {
+  const { emailTo, mailgunApiKey, cmsSessionPassword } = config;
+  if (!emailTo || !mailgunApiKey || !cmsSessionPassword) {
     throw createError({
       statusCode: 503,
       message: "Bokningsförfrågningar är tillfälligt avstängda.",
@@ -149,6 +150,7 @@ export async function sendBooking(request) {
     );
   const summary = campaignText({ ...request, booking: true });
   const message = requestText(contact, request, summary);
+  const mail = await deliveryConfig(db, config);
   const reference = await reserveRequest(
     db,
     cmsSessionPassword,
@@ -173,12 +175,12 @@ export async function sendBooking(request) {
         replyTo: contact.email,
       })
     : undefined;
-  await requireDelivery(config, emailTo, subject, message, contact.email);
+  await requireDelivery(mail, emailTo, subject, message, contact.email);
   const confirmation = binding
     ? "Tack för din beställning. Du har godkänt ADinQ:s allmänna villkor och bekräftat din behörighet."
     : "Tack för din förfrågan! Vi återkommer till dig. Ingen bokning har gjorts.";
   const confirmed = await deliver(
-    config,
+    mail,
     contact.email,
     "ADinQ · " + subject,
     [
@@ -213,7 +215,7 @@ export async function sendBooking(request) {
     seller && seller.toLowerCase() !== emailTo.toLowerCase()
       ? validAddress(seller) &&
         (await deliver(
-          config,
+          mail,
           seller,
           "Säljarkopia · " + subject,
           message,
@@ -235,6 +237,7 @@ export async function sendBooking(request) {
 export async function sendBookingCopy(event, db, config, token) {
   const { reference, subject, message, seller, replyTo } =
     await unsealPickerData(event, config, "copy", token);
+  const mail = await deliveryConfig(db, config);
   const result = await db.get(sql`
     INSERT INTO price_picker_requests (ref, client, fingerprint, created_at)
     SELECT 'copy-' || ref, 'copy-' || client, 'copy-' || fingerprint, created_at
@@ -248,7 +251,7 @@ export async function sendBookingCopy(event, db, config, token) {
       message: "Kopian har redan begärts eller tiden har gått ut.",
     });
   const title = "Extra kopia · " + subject;
-  await requireDelivery(config, config.emailTo, title, message, replyTo);
+  await requireDelivery(mail, config.emailTo, title, message, replyTo);
   if (
     seller &&
     validAddress(seller) &&
@@ -257,7 +260,7 @@ export async function sendBookingCopy(event, db, config, token) {
     const active = await db.get(
       sql`SELECT 1 FROM price_picker_staff WHERE email = ${seller} AND role IN ('Säljare', 'Administratör')`,
     );
-    if (active) await deliver(config, seller, title, message, replyTo);
+    if (active) await deliver(mail, seller, title, message, replyTo);
   }
   return { ok: true };
 }

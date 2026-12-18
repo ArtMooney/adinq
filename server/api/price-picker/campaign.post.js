@@ -13,6 +13,7 @@ import {
 } from "~~/server/utils/price-picker/offers";
 import {
   clientIp,
+  deliveryConfig,
   mailConfig,
   validAddress,
   requireDelivery,
@@ -118,13 +119,14 @@ export default defineEventHandler(async (event) => {
     const name = advice ? safeField(body.name, 100, true) : null;
     const question = advice ? safeField(body.question ?? "", 500) : null;
     await verifyChallenge(event, body.challenge, config);
+    const mail = await deliveryConfig(db, config);
     const ref = await reserve(
       body.email.toLowerCase(),
       advice ? (request?.quote.total ?? 0) : "share",
     );
     if (advice) {
       await requireDelivery(
-        config,
+        mail,
         config.emailTo,
         "Rådgivning · " + ref,
         [
@@ -141,7 +143,7 @@ export default defineEventHandler(async (event) => {
       // subject or URL supplied by the visitor is forwarded to the recipient.
       const { url } = await makeShare(event, config, request);
       await requireDelivery(
-        config,
+        mail,
         body.email,
         "ADinQ · Kampanjval",
         [
@@ -166,9 +168,10 @@ export default defineEventHandler(async (event) => {
         statusCode: 400,
         message: "Kontrollera kundens e-postadress.",
       });
+    const mail = await deliveryConfig(db, config);
     await reserve(body.email.toLowerCase(), offer.offerRef);
     await requireDelivery(
-      config,
+      mail,
       body.email,
       "ADinQ · Offert " + offer.offerRef,
       offer.view.document +
@@ -216,9 +219,10 @@ export default defineEventHandler(async (event) => {
         statusCode: 400,
         message: "Kontrollera manus och materiallänkar.",
       });
+    const mail = await deliveryConfig(db, config);
     const ref = await reserve(identity.email, await pickerHash(body.script));
     await requireDelivery(
-      config,
+      mail,
       "produktion@adinq.se",
       "Portalen · Material " + ref,
       [
@@ -245,12 +249,13 @@ export default defineEventHandler(async (event) => {
         message: "Förfrågningar till Power Pictures är avstängda i CMS.",
       });
     const lines = scheduleLines(places, selection, quote);
+    const mail = await deliveryConfig(db, config);
     await reserve(
       identity.email,
       await pickerHash(JSON.stringify([lines, selection.seconds])),
     );
     await requireDelivery(
-      config,
+      mail,
       request.partnerEmail,
       "ADinQ · Förfrågan om ledigt utrymme",
       [

@@ -1,3 +1,5 @@
+import { useDrizzle } from "~~/server/db/client.ts";
+import { getEmailFrom } from "../utils/mailgun/email-from.js";
 import { sendEmail } from "../utils/mailgun/send-email.js";
 import { checkLogin } from "../utils/check-login.js";
 
@@ -22,8 +24,9 @@ export default defineEventHandler(async (event) => {
     });
   }
 
+  const db = useDrizzle(event.context.cloudflare.env.DB);
   const toOwner = await sendEmail(
-    config.emailFrom,
+    await getEmailFrom(db),
     config.unsubscribeTo,
     "Kan ni vara snälla och avregistrera mig från maillistan?",
     JSON.stringify(formDataJson, null, 2),

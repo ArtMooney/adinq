@@ -9,6 +9,7 @@ import {
   pickerCookie,
   pickerCookieOptions,
 } from "~~/server/utils/price-picker/access";
+import { getEmailFrom } from "~~/server/utils/mailgun/email-from";
 import { sendEmail } from "~~/server/utils/mailgun/send-email";
 
 export default defineEventHandler(async (event) => {
@@ -44,6 +45,7 @@ export default defineEventHandler(async (event) => {
     .get();
   const now = Date.now();
   if (body.action === "request") {
+    const emailFrom = await getEmailFrom(db);
     if (user) {
       const code = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
       const fields = {
@@ -64,7 +66,7 @@ export default defineEventHandler(async (event) => {
       if (saved) {
         const config = useRuntimeConfig(event);
         const delivery = sendEmail(
-          config.emailFrom,
+          emailFrom,
           saved.email,
           "Inloggning i ADinQ:s prisväljare",
           `Din engångskod är ${code}. Den gäller i 10 minuter. Om du inte har begärt koden kan du bortse från mejlet.`,

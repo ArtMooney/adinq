@@ -33,7 +33,6 @@ const hooks = registerHooks({
 const config = {
   userName: "mock",
   userPass: "mock",
-  emailFrom: "test@example.invalid",
   emailTo: "bookings@example.invalid",
   public: { publicSiteUrl: "https://example.invalid" },
   mailgunApiKey: "mock",
@@ -164,6 +163,8 @@ function setup(t) {
     "0011_price_picker_booking_settings",
     "0012_price_picker_history_weeks",
     "0013_price_picker_staff_phone",
+    "0014_settings",
+    "0015_settings_admin",
   ]) {
     sql.exec(
       readFileSync(
@@ -172,6 +173,9 @@ function setup(t) {
       ),
     );
   }
+  sql.exec(
+    "INSERT INTO settings (id, email_from) VALUES (1, 'Sender <sender@example.invalid>')",
+  );
   const messages = [];
   globalThis.$fetch = async (_, { body }) => {
     messages.push(body);
@@ -210,6 +214,7 @@ function setup(t) {
   async function code() {
     await call(request);
     const mail = messages.at(-1);
+    assert.equal(mail.get("from"), "Sender <sender@example.invalid>");
     assert.equal(mail.get("to"), "Test@example.invalid");
     return mail.get("text").match(/\b[a-f0-9]{12}\b/)[0];
   }
@@ -1370,9 +1375,11 @@ test("Manus kräver säljbehörighet och Portalen. Produktion får inga priser e
   );
 });
 test("En extra intern kopia kan bara begäras en gång med originalets text och referens", async (t) => {
-  const { call, messages } = setup(t);
+  const { call, messages, sql } = setup(t);
   const { data } = await call({ ...proposal, contact }, {}, booking);
   assert.ok(data.copyToken);
+  assert.equal(messages[0].get("from"), "Sender <sender@example.invalid>");
+  sql.exec("UPDATE settings SET email_from = 'changed@example.invalid'");
   assert.doesNotMatch(data.copyToken, /Test AB|invoice|customer/);
   const copy = {
     action: "copy",
@@ -1387,6 +1394,7 @@ test("En extra intern kopia kan bara begäras en gång med originalets text och 
   await call(copy, {}, booking);
   await assert.rejects(call(copy, {}, booking), { statusCode: 410 });
   assert.equal(messages.length, 3);
+  assert.equal(messages[2].get("from"), "changed@example.invalid");
   assert.equal(messages[2].get("to"), config.emailTo);
   assert.equal(messages[2].get("h:Reply-To"), contact.email);
   assert.equal(messages[2].get("text"), messages[0].get("text"));
@@ -1446,6 +1454,7 @@ test("Rådgivning kan begäras före första platsvalet", async (t) => {
     campaign,
   );
   assert.equal(messages[0].get("to"), config.emailTo);
+  assert.equal(messages[0].get("from"), "Sender <sender@example.invalid>");
   assert.match(messages[0].get("text"), /Kan jag välja andra datum/);
 });
 function enableTurnstile(t) {

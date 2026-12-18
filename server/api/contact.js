@@ -1,3 +1,5 @@
+import { useDrizzle } from "~~/server/db/client.ts";
+import { getEmailFrom } from "../utils/mailgun/email-from.js";
 import { sendEmail } from "../utils/mailgun/send-email.js";
 import { messageEmailBody } from "../content/message-email-body.js";
 import { messageContact } from "../content/message-contact.js";
@@ -24,8 +26,9 @@ export default defineEventHandler(async (event) => {
     });
   }
 
+  const db = useDrizzle(event.context.cloudflare.env.DB);
   const toOwner = await sendEmail(
-    config.emailFrom,
+    await getEmailFrom(db),
     config.emailTo,
     "Kontakt via hemsidan",
     await messageEmailBody(formDataJson),

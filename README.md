@@ -8,10 +8,9 @@ See [package.json](./package.json) for development and build scripts.
 ## CMS
 
 The site imports [framecore-cms](https://github.com/ArtMooney/framecore-cms),
-pinned to `0.3.3` in `package.json` and `package-lock.json`. The module provides
+pinned to `0.3.5` in `package.json` and `package-lock.json`. The module provides
 `/admin`, `/cms/*` and CMS styles. Keep site-specific tables, fields and content
 templates in `server/cms.config.ts`. The schema and migrations stay in this repo.
-The CMS upgrade requires no database migration for existing content or administrator accounts.
 
 Copy `.env.example` to `.env` for a new checkout and fill in the site's values.
 The existing `NUXT_USERNAME` / `NUXT_USERPASS` and matching public variables
@@ -21,14 +20,21 @@ Set a separate secret in each Cloudflare Pages production/preview environment
 before deploying. The site's middleware removes the old `loginStore` credential
 cookie, so administrators must log in again after the upgrade.
 
-Password emails use the existing Mailgun key and sender. The sending domain
+Apply `migrations/0014_settings.sql` and then
+`migrations/0015_settings_admin.sql` once per environment. In `/admin`, open
+**Settings → E-post** and set the sender address before sending mail.
+The site reads `settings.email_from` from the row with `id = 1`.
+CMS password emails, price picker emails and notifications from the contact
+and unsubscribe forms use this sender. The contact form still sends its
+confirmation from `NUXT_EMAIL_TO`.
+The CMS sending domain
 defaults to `mg.framecore.se`. Use `NUXT_CMS_MAILGUN_DOMAIN` to change the domain
 and `NUXT_CMS_MAILGUN_BASE_URL` to change the API endpoint (default `https://api.eu.mailgun.net`).
 Cloudflare must provide the existing `DB` (D1) and `FILES` (R2) bindings.
 
 For local CMS development, run `npm install ../framecore-cms` with the repositories
 side by side, then restart the dev server. Before committing or deploying, restore
-the released dependency with `npm install "github:ArtMooney/framecore-cms#0.3.3"`
+the released dependency with `npm install "github:ArtMooney/framecore-cms#0.3.5"`
 and commit both package files.
 
 ## Price picker
@@ -259,7 +265,7 @@ view includes the schedule and commission breakdown.
 
 ### Booking requests and tests
 
-Check `NUXT_EMAIL_FROM`, `NUXT_EMAIL_TO`, `NUXT_MAILGUN_API_KEY` and
+Check the sender in **Settings → E-post**, `NUXT_EMAIL_TO`, `NUXT_MAILGUN_API_KEY` and
 `NUXT_CMS_SESSION_PASSWORD` in the target environment. The server recalculates
 the price and sends the full request to ADinQ, a customer-facing campaign
 summary and reference to the customer, and a copy to the verified seller

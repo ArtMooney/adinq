@@ -56,6 +56,13 @@ export const cmsTables = [
     viewMode: "list",
     backupRef: null,
   },
+  {
+    id: "settings",
+    name: "Settings",
+    viewMode: "list",
+    singleRow: true,
+    backupRef: null,
+  },
 ];
 
 const pickerFields = {
@@ -276,6 +283,20 @@ export const fieldsConfig = {
     rad7: { type: "textarea", label: "Rad 7", required: false, hidden: false },
     rad8: { type: "textarea", label: "Rad 8", required: false, hidden: false },
     rad9: { type: "textarea", label: "Rad 9", required: false, hidden: false },
+    sortOrder: { type: "integer", label: "", required: true, hidden: true },
+    createdAt: { type: "date", label: "", required: true, hidden: true },
+    updatedAt: { type: "date", label: "", required: true, hidden: true },
+  },
+
+  settings: {
+    id: { type: "integer", label: "", required: true, hidden: true },
+    title: { type: "text", label: "", required: true, hidden: true },
+    emailFrom: {
+      type: "text",
+      label: "Avsändare för e-post",
+      required: true,
+      hidden: false,
+    },
     sortOrder: { type: "integer", label: "", required: true, hidden: true },
     createdAt: { type: "date", label: "", required: true, hidden: true },
     updatedAt: { type: "date", label: "", required: true, hidden: true },
