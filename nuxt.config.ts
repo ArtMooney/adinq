@@ -18,6 +18,13 @@ export default defineNuxtConfig({
 
   nitro: {
     preset: isPages ? "cloudflare_pages" : "cloudflare_module",
+    handlers:
+      isPages || process.env.NODE_ENV === "development"
+        ? []
+        : [
+            { middleware: true, handler: "~~/server/handlers/media-origin.js" },
+            { route: "/media/**", handler: "~~/server/handlers/media.js" },
+          ],
     cloudflare: {
       deployConfig: !isPages,
       nodeCompat: !isPages,

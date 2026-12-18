@@ -17,8 +17,17 @@ Run `npx wrangler deploy --dry-run` from the root after building to verify the
 bundle locally. The existing Pages project still builds `dist/` when `CF_PAGES=1`.
 Only builds from `main` allow indexing.
 
-Set `NUXT_PUBLIC_IMAGE_BASE_URL` to the public R2 origin. Nuxt Image and
-videos use the same runtime value, with the build value as a fallback.
+Workers serve media under `/media/` on the current hostname through the
+`FILES` binding. Weserv fetches original images from this public route.
+The browser uses it directly for video, posters and map pins. Add new
+static filenames to `siteFiles` in [media.js](./server/handlers/media.js).
+Supported images directly under `cms-files/` are public automatically.
+Keep private files outside that directory.
+
+Pages and local development still use `NUXT_PUBLIC_IMAGE_BASE_URL`.
+Keep the public R2 URL enabled while Pages serves the live site. Before
+disabling it, point local development at a reachable Worker media URL
+(including `/media`) and check any other direct links to the old origin.
 
 Set `NUXT_PUBLIC_SITE_URL`, `NUXT_USERNAME`,
 `NUXT_USERPASS` and the matching `NUXT_PUBLIC_USERNAME` and
