@@ -40,7 +40,7 @@ function setup(t) {
     identity: { role: "customer" },
     config: {
       mailgunApiKey: "mock",
-      cmsSessionPassword: "mock",
+      pickerSecret: "test-only-booking-key-longer-than-32",
     },
     contact: {
       company: "Exempel",

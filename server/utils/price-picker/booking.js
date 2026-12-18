@@ -14,7 +14,11 @@ import {
 import { validAddress } from "../mailgun/email-settings.js";
 import { campaignText } from "#shared/price-picker/document.js";
 import { pickerHash } from "./hash.js";
-import { sealPickerData, unsealPickerData } from "./sealed.js";
+import {
+  requirePickerSecret,
+  sealPickerData,
+  unsealPickerData,
+} from "./sealed.js";
 import { paymentChoices } from "./periods.js";
 
 function requireContact(valid, message = "Kontrollera kontaktuppgifterna.") {
@@ -62,8 +66,8 @@ function contactDetails(input, periods) {
   };
 }
 
-export async function reserveRequest(db, secret, ip, orgNr, total, limit = 3) {
-  if (!secret) throw createError({ statusCode: 503 });
+export async function reserveRequest(db, config, ip, orgNr, total, limit = 3) {
+  const secret = requirePickerSecret(config);
   const now = Date.now();
   const client = await pickerHash(`${secret}:booking:ip:${ip}`);
   const fingerprint = await pickerHash(
@@ -134,8 +138,7 @@ function requestText(contact, request, summary) {
 export async function sendBooking(request) {
   const { db, ip, config, quote, binding } = request;
   const contact = contactDetails(request.contact, request.periods);
-  const { mailgunApiKey, cmsSessionPassword } = config;
-  if (!mailgunApiKey || !cmsSessionPassword) {
+  if (!config.mailgunApiKey) {
     throw createError({
       statusCode: 503,
       message: "Bokningsförfrågningar är tillfälligt avstängda.",
@@ -153,7 +156,7 @@ export async function sendBooking(request) {
   const mail = await deliveryConfig(db, config, { requireRecipient: true });
   const reference = await reserveRequest(
     db,
-    cmsSessionPassword,
+    config,
     ip,
     contact.orgNr,
     quote.total,

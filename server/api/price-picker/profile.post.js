@@ -4,18 +4,18 @@ import {
   pickerIdentity,
 } from "~~/server/utils/price-picker/access";
 import {
-  mailConfig,
+  pickerConfig,
   safeField,
 } from "~~/server/utils/price-picker/communication";
 import { pickerHash } from "~~/server/utils/price-picker/hash";
+import { requirePickerSecret } from "~~/server/utils/price-picker/sealed";
 
 // Separate, opt-in profile. Never reuse a previous order's approval or notes.
 export default defineEventHandler(async (event) => {
   const db = await pickerRequest(event);
   const identity = await pickerIdentity(event, db);
   const body = await readBody(event);
-  const secret = mailConfig(event).cmsSessionPassword;
-  if (!secret || secret.length < 32) throw createError({ statusCode: 503 });
+  const secret = requirePickerSecret(pickerConfig(event));
   const config = {
     name: "adinq-picker-profile",
     cookie: false,

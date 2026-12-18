@@ -11,13 +11,13 @@ import {
 import { validLeadTime } from "~~/server/utils/price-picker/periods";
 import {
   clientIp,
-  mailConfig,
+  pickerConfig,
   verifyChallenge,
 } from "~~/server/utils/price-picker/communication";
 
 export default defineEventHandler(async (event) => {
   const db = await pickerRequest(event);
-  const config = mailConfig(event);
+  const config = pickerConfig(event);
   const body = await readBody(event);
   if (body?.action === "copy")
     return sendBookingCopy(event, db, config, body.token);

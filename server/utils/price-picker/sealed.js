@@ -1,9 +1,14 @@
 import { sealSession, unsealSession, updateSession, createError } from "h3";
 import { pickerHash } from "./hash.js";
 
+export function requirePickerSecret({ pickerSecret }) {
+  if (typeof pickerSecret !== "string" || pickerSecret.trim().length < 32)
+    throw createError({ statusCode: 503 });
+  return pickerSecret;
+}
+
 async function sealOptions(config, type) {
-  const secret = config.cmsSessionPassword;
-  if (!secret || secret.length < 32) throw createError({ statusCode: 503 });
+  const secret = requirePickerSecret(config);
   return {
     name: "adinq-picker-" + type,
     cookie: false,

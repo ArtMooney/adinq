@@ -14,7 +14,7 @@ import {
 import {
   clientIp,
   deliveryConfig,
-  mailConfig,
+  pickerConfig,
   requireDelivery,
   safeField,
   verifyChallenge,
@@ -53,7 +53,7 @@ function scheduleLines(stores, selection, quote) {
 
 export default defineEventHandler(async (event) => {
   const db = await pickerRequest(event);
-  const config = mailConfig(event);
+  const config = pickerConfig(event);
   const body = await readBody(event);
   const identity = await pickerIdentity(event, db);
   const action = body?.action;
@@ -90,7 +90,7 @@ export default defineEventHandler(async (event) => {
   const reserve = async (key, total) =>
     reserveRequest(
       db,
-      config.cmsSessionPassword,
+      config,
       await pickerHash(
         (action === "offer" ? identity.email : clientIp(event)) + ":" + action,
       ),

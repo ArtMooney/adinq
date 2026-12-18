@@ -6,13 +6,12 @@ import {
 } from "../mailgun/email-settings.js";
 import { sendEmail } from "../mailgun/send-email.js";
 
-export function mailConfig(event) {
+export function pickerConfig(event) {
   const config = useRuntimeConfig(event);
   const env = event.context.cloudflare.env;
   return {
     ...config,
-    cmsSessionPassword:
-      env.NUXT_CMS_SESSION_PASSWORD ?? config.cmsSessionPassword,
+    pickerSecret: env.NUXT_PICKER_SECRET ?? config.pickerSecret,
     pickerTurnstileSecret:
       env.NUXT_PICKER_TURNSTILE_SECRET ?? config.pickerTurnstileSecret,
     pickerTurnstileSite:

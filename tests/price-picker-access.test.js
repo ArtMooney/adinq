@@ -35,7 +35,7 @@ const config = {
   userPass: "mock",
   public: { publicSiteUrl: "https://example.invalid" },
   mailgunApiKey: "mock",
-  cmsSessionPassword: "test-only-campaign-draft-key-longer-than-32",
+  pickerSecret: "test-only-campaign-draft-key-longer-than-32",
 };
 for (const name of [
   "defineEventHandler",
@@ -76,7 +76,7 @@ const email = "test@example.invalid";
 const request = { action: "request", email };
 const login = (code) => ({ action: "login", email, code });
 
-function setup(t) {
+function setup(t, env = {}) {
   const db = drizzle(":memory:");
   const sql = db.$client;
   db.batch = (queries) => sql.transaction(() => queries.map((q) => q.all()))();
@@ -203,7 +203,7 @@ function setup(t) {
     const res = new ServerResponse(req);
     const event = h3.createEvent(req, res);
     event.context.cloudflare = {
-      env: { DB: db },
+      env: { DB: db, ...env },
       request: { url: "https://example.invalid/" },
     };
     event.waitUntil = (promise) => (event.delivery = promise);
@@ -1556,6 +1556,54 @@ function enableTurnstile(t) {
     };
   };
 }
+test("Rådgivning med Turnstile kräver prisväljarens egen nyckel och fungerar utan CMS-nyckel", async (t) => {
+  const env = {
+    NUXT_CMS_SESSION_PASSWORD: "cms-only-key-longer-than-32-characters",
+  };
+  const { call, messages } = setup(t, env);
+  enableTurnstile(t);
+  const original = config.pickerSecret;
+  delete config.pickerSecret;
+  t.after(() => {
+    config.pickerSecret = original;
+  });
+  const body = {
+    action: "advice",
+    name: contact.name,
+    email: contact.email,
+    challenge: "advice-ok",
+  };
+  await assert.rejects(call(body, {}, campaign), { statusCode: 503 });
+  env.NUXT_PICKER_SECRET = "too-short";
+  await assert.rejects(call(body, {}, campaign), { statusCode: 503 });
+  assert.equal(messages.length, 0);
+
+  delete env.NUXT_CMS_SESSION_PASSWORD;
+  env.NUXT_PICKER_SECRET = "preview-picker-key-longer-than-32-characters";
+  const { data } = await call();
+  assert.ok(!JSON.stringify(data).includes(env.NUXT_PICKER_SECRET));
+  await call(body, {}, campaign);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].get("to"), "bookings@example.invalid");
+});
+
+test("Kampanjlänkar överlever byte av CMS-nyckel men inte byte av prisväljarens nyckel", async (t) => {
+  const env = {
+    NUXT_CMS_SESSION_PASSWORD: "first-cms-key-longer-than-32-characters",
+    NUXT_PICKER_SECRET: "first-picker-key-longer-than-32-characters",
+  };
+  const { call } = setup(t, env);
+  const { data } = await call({ ...proposal, action: "share" }, {}, campaign);
+  const token = new URLSearchParams(new URL(data.url).hash.slice(1)).get(
+    "kampanj",
+  );
+  const open = () => call({ action: "openShare", token }, {}, campaign);
+  env.NUXT_CMS_SESSION_PASSWORD = "another-cms-key-longer-than-32-characters";
+  assert.deepEqual((await open()).data.selection, proposal.selection);
+  env.NUXT_PICKER_SECRET = "another-picker-key-longer-than-32-characters";
+  await assert.rejects(open(), { statusCode: 410 });
+});
+
 test("Turnstile visar bara webbplatsnyckeln och stoppar ofullständig konfiguration", async (t) => {
   const { call, messages } = setup(t);
   enableTurnstile(t);

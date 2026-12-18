@@ -4,6 +4,8 @@ import {
   pickerRequest,
 } from "~~/server/utils/price-picker/access";
 import { pickerHash } from "~~/server/utils/price-picker/hash";
+import { pickerConfig } from "~~/server/utils/price-picker/communication";
+import { requirePickerSecret } from "~~/server/utils/price-picker/sealed";
 import { validatePickerSelection } from "~~/server/utils/price-picker/quote";
 
 import {
@@ -15,10 +17,7 @@ export default defineEventHandler(async (event) => {
   const db = await pickerRequest(event);
   const identity = await pickerIdentity(event, db);
   const body = await readBody(event);
-  const secret =
-    event.context.cloudflare.env.NUXT_CMS_SESSION_PASSWORD ??
-    useRuntimeConfig(event).cmsSessionPassword;
-  if (!secret || secret.length < 32) throw createError({ statusCode: 503 });
+  const secret = requirePickerSecret(pickerConfig(event));
   const config = {
     name: "adinq-picker-draft",
     cookie: false,

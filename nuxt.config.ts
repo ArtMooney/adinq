@@ -25,6 +25,7 @@ export default defineNuxtConfig({
     devMailTo: "",
     cmsMailgunDomain: process.env.NUXT_CMS_MAILGUN_DOMAIN || "mg.framecore.se",
     cmsSessionPassword: "",
+    pickerSecret: "",
     pickerTurnstileSecret: "",
     pickerTurnstileSite: "",
     unsubscribeTo: process.env.NUXT_UNSUBSCRIBE_TO,

@@ -15,7 +15,8 @@ templates in `server/cms.config.ts`. The schema and migrations stay in this repo
 Copy `.env.example` to `.env` for a new checkout and fill in the site's values.
 The existing `NUXT_USERNAME` / `NUXT_USERPASS` and matching public variables
 remain supported. Set `NUXT_CMS_SESSION_PASSWORD` to a random secret of at least
-32 characters, generated with `openssl rand -hex 32`. Keep it stable and private.
+32 characters, generated with `openssl rand -hex 32`. This key protects CMS
+sessions. Keep it stable and private.
 Set a separate secret in each Cloudflare Pages production/preview environment
 before deploying. The site's middleware removes the old `loginStore` credential
 cookie, so administrators must log in again after the upgrade.
@@ -64,6 +65,25 @@ the price catalog, screen occupancy and staff sessions outside the public CMS co
 
 Keep the client's source files outside the repository. Never run the client's
 HTML or scripts to update the site.
+
+### Price picker secret
+
+Set `NUXT_PICKER_SECRET` in your local `.env` and as an encrypted secret in
+Cloudflare Pages **Preview** and **Production** before deploying. Run
+`openssl rand -hex 32` separately for each environment. Keep each value
+private and stable across deployments, including the move to Workers.
+The picker never falls back to `NUXT_CMS_SESSION_PASSWORD`.
+
+The secret protects campaign links, offers, drafts, saved profiles and
+booking copy tokens. It also powers rate limits and duplicate checks.
+A missing key or one shorter than 32 characters causes these operations
+and advice submissions to return HTTP 503, even if Turnstile succeeds.
+Browsing the catalog and calculating prices still work.
+
+Switching from the old CMS key to a new picker key invalidates existing
+links, offers, drafts, profiles and copy tokens. Future CMS key changes
+leave picker data intact. Rotating the picker key invalidates data issued
+with its previous value.
 
 ### Database setup
 
@@ -237,11 +257,11 @@ The picker automatically saves one draft per browser and account/role for
 30 days. Users can opt out, update manually and delete the draft. A new
 selection requires confirmation before replacing a previous session's draft.
 The server seals the selected campaign inputs using a dedicated key derived
-from `NUXT_CMS_SESSION_PASSWORD` and the current identity. The browser stores
+from `NUXT_PICKER_SECRET` and the current identity. The browser stores
 the sealed draft in local storage. Drafts include the billing interval and,
 for staff, the offer expiry date. An expired date must be selected again.
 Names, addresses, contact details, notes, consent and calculated rates
-are excluded. Changing the session secret invalidates drafts.
+are excluded.
 Restoring requires the same role and, for staff, the same signed-in account.
 The picker checks access and calculates fresh prices before continuing.
 
@@ -275,9 +295,8 @@ The customer URL uses a random reference in the fragment. D1 stores a hash
 and a sealed offer. Anyone with the link can see the customer-facing document,
 including the supplied contact name, company and offered total. Keep these
 links private. Expired entries are removed on subsequent offer creation.
-Set `NUXT_PUBLIC_SITE_URL` to the intended HTTPS site. Keep preview and live
-session secrets separate. Rotating a secret invalidates the links, drafts
-and profiles issued with it. Admins can save and reuse their last 20 prices
+Set `NUXT_PUBLIC_SITE_URL` to the intended HTTPS site.
+Admins can save and reuse their last 20 prices
 per quote-only screen. Customer offers itemize airtime by medium and include
 unit prices and a full-year comparison when applicable. The internal print
 view includes the schedule and commission breakdown.
@@ -285,7 +304,7 @@ view includes the schedule and commission breakdown.
 ### Booking requests and tests
 
 Check both addresses in **Settings → E-post**, `NUXT_MAILGUN_API_KEY` and
-`NUXT_CMS_SESSION_PASSWORD` in the target environment. The server recalculates
+`NUXT_PICKER_SECRET` in the target environment. The server recalculates
 the price and sends the full request to ADinQ, a customer-facing campaign
 summary and reference to the customer, and a copy to the verified seller
 when applicable. Receipt or seller copy failures do not resubmit the order.
@@ -318,10 +337,16 @@ electronic signature provider.
 
 ### Turnstile for the price picker
 
-Use Turnstile **only in production** (`www.adinq.se`). Leave both keys unset
+Use Turnstile **only in production** (`www.adinq.se`). Leave both Turnstile keys unset
 for local development and Pages Preview (`adinq.pages.dev` and its branch
 subdomains). Honeypot, rate and duplicate checks still apply. Setting only
 one key blocks submissions.
+
+For a temporary Preview test, allow the exact branch hostname, set both
+Turnstile keys in Preview and set `NUXT_DEV_MAIL_TO` to a private test inbox.
+Keep `NUXT_PICKER_SECRET` configured. Redeploy the branch before testing.
+Without a test inbox, advice requests go to the real CMS recipient.
+After testing, remove the temporary hostname and Preview Turnstile keys.
 
 To enable automatic checks for booking requests, campaign link emails and
 advice requests, select **Non-Interactive** when
