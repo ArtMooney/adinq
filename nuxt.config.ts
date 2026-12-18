@@ -43,7 +43,7 @@ export default defineNuxtConfig({
     public: {
       userName: process.env.NUXT_PUBLIC_USERNAME,
       userPass: process.env.NUXT_PUBLIC_USERPASS,
-      imageBaseUrl: process.env.NUXT_PUBLIC_IMAGE_BASE_URL,
+      imageBaseUrl: process.env.NUXT_PUBLIC_IMAGE_BASE_URL || "",
       publicSiteUrl: process.env.NUXT_PUBLIC_SITE_URL,
     },
   },
@@ -59,13 +59,16 @@ export default defineNuxtConfig({
   ],
 
   image: {
-    provider: "weserv",
-
-    weserv: {
-      baseURL: process.env.NUXT_PUBLIC_IMAGE_BASE_URL,
-      modifiers: {
-        format: "webp",
-        quality: 65,
+    provider: "adinq",
+    providers: {
+      adinq: {
+        provider: "~/providers/adinq.js",
+        options: {
+          modifiers: {
+            format: "webp",
+            quality: 65,
+          },
+        },
       },
     },
 

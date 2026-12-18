@@ -17,7 +17,10 @@ Run `npx wrangler deploy --dry-run` from the root after building to verify the
 bundle locally. The existing Pages project still builds `dist/` when `CF_PAGES=1`.
 Only builds from `main` allow indexing.
 
-Set `NUXT_PUBLIC_IMAGE_BASE_URL`, `NUXT_PUBLIC_SITE_URL`, `NUXT_USERNAME`,
+Set `NUXT_PUBLIC_IMAGE_BASE_URL` to the public R2 origin. Nuxt Image and
+videos use the same runtime value, with the build value as a fallback.
+
+Set `NUXT_PUBLIC_SITE_URL`, `NUXT_USERNAME`,
 `NUXT_USERPASS` and the matching `NUXT_PUBLIC_USERNAME` and
 `NUXT_PUBLIC_USERPASS` at build time in both tabs. The Basic Auth pair is
 public in the browser. Use separate Worker runtime secrets for mail, CMS
