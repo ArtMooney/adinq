@@ -31,7 +31,7 @@ export default defineEventHandler(async (event) => {
     config.unsubscribeTo,
     "Kan ni vara snälla och avregistrera mig från maillistan?",
     JSON.stringify(formDataJson, null, 2),
-    config.mailgunApiKey,
+    config,
   );
 
   if (!toOwner.id) {

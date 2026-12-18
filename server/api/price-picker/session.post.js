@@ -70,7 +70,7 @@ export default defineEventHandler(async (event) => {
           saved.email,
           "Inloggning i ADinQ:s prisväljare",
           `Din engångskod är ${code}. Den gäller i 10 minuter. Om du inte har begärt koden kan du bortse från mejlet.`,
-          config.mailgunApiKey,
+          config,
         ).catch(() =>
           console.error("Kunde inte leverera prisväljarens engångskod."),
         );

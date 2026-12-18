@@ -12,6 +12,17 @@ export function validAddress(value) {
   );
 }
 
+export function getDevMailTo(config) {
+  const inbox = config.devMailTo?.trim();
+  if (inbox && !validAddress(inbox)) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: "Set NUXT_DEV_MAIL_TO to a single email address",
+    });
+  }
+  return inbox;
+}
+
 export async function getEmailSettings(db, { requireRecipient = false } = {}) {
   const row = await db
     .select({ from: settings.emailFrom, to: settings.emailTo })

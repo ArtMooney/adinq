@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
     to,
     "Kontakt via hemsidan",
     await messageEmailBody(formDataJson),
-    config.mailgunApiKey,
+    config,
   );
 
   if (!toOwner.id) {
@@ -48,7 +48,7 @@ export default defineEventHandler(async (event) => {
     formDataJson.email,
     "Tack för att ni kontaktat ADinQ!",
     await messageContact(),
-    config.mailgunApiKey,
+    config,
   );
 
   if (!toContact.id) {

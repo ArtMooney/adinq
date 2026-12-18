@@ -50,6 +50,7 @@ for (const name of [
   globalThis[name] = h3[name];
 globalThis.useRuntimeConfig = () => config;
 const { fieldsConfig } = await import("../server/cms.config.ts");
+const { default: unsubscribe } = await import("../server/api/unsubscribe.js");
 const { default: contactForm } = await import("../server/api/contact.js");
 const { default: session } =
   await import("../server/api/price-picker/session.post.js");
@@ -1297,8 +1298,11 @@ test("Enskilda Willys-dagar följer med till partner och produktion utan mellanl
       materials: [{ id: "prod_portalen", count: 1 }],
     },
   };
+  config.devMailTo = "dev@example.invalid";
+  t.after(() => delete config.devMailTo);
   for (const action of ["partner", "production"]) {
     await call({ ...body, action, script: "Manus" }, { cookie }, campaign);
+    assert.deepEqual(messages.at(-1).getAll("to"), [config.devMailTo]);
     const text = messages.at(-1).get("text");
     assert.match(text, /Valda dagar · 2090-01-04, 2090-01-25/);
     assert.doesNotMatch(text, /2090-01-04 – 2090-01-25|23 kr/);
@@ -1443,7 +1447,7 @@ test("Mejlad kampanjlänk skapas av servern och saknar fritext och fakturauppgif
   assert.deepEqual(restored.data.selection, proposal.selection);
   await assert.rejects(call(data, {}, campaign), { statusCode: 429 });
 });
-test("Kontaktformulär och tackmejl använder mottagaren från CMS", async (t) => {
+test("Kontakt, tackmejl och avregistrering går bara till testadressen när den är satt", async (t) => {
   const { db, sql, messages } = setup(t);
   assert.equal(fieldsConfig.settings.emailTo.type, "email");
   assert.equal(fieldsConfig.settings.emailTo.required, true);
@@ -1453,7 +1457,11 @@ test("Kontaktformulär och tackmejl använder mottagaren från CMS", async (t) =
       ["message", "Test"],
       ["emailTo", "ignored@example.invalid"],
     ]);
-  t.after(() => delete globalThis.readFormData);
+  t.after(() => {
+    delete globalThis.readFormData;
+    delete config.unsubscribeTo;
+    delete config.devMailTo;
+  });
   const event = h3.createEvent({
     headers: { authorization: "Basic " + btoa("mock:mock") },
   });
@@ -1463,13 +1471,47 @@ test("Kontaktformulär och tackmejl använder mottagaren från CMS", async (t) =
   assert.equal(messages.length, 0);
   sql.exec("UPDATE settings SET email_to = ' contact@example.invalid '");
   await contactForm(event);
+  config.devMailTo = " dev@example.invalid ";
+  config.unsubscribeTo = "unsubscribe@example.invalid";
+  await contactForm(event);
+  await unsubscribe(event);
   assert.deepEqual(
     messages.map((m) => [m.get("from"), m.get("to")]),
     [
       ["Sender <sender@example.invalid>", "contact@example.invalid"],
       ["contact@example.invalid", "visitor@example.invalid"],
+      ["Sender <sender@example.invalid>", "dev@example.invalid"],
+      ["contact@example.invalid", "dev@example.invalid"],
+      ["Sender <sender@example.invalid>", "dev@example.invalid"],
     ],
   );
+  assert.equal(
+    sql.prepare("SELECT email_to FROM settings").get().email_to,
+    " contact@example.invalid ",
+  );
+});
+
+test("Inloggningskod, bokning, kundkvitto, säljarkopior och rådgivning går bara till testadressen", async (t) => {
+  const { call, messages } = setup(t);
+  config.devMailTo = "dev@example.invalid";
+  t.after(() => delete config.devMailTo);
+  await call(request);
+  const code = messages[0].get("text").match(/\b[a-f0-9]{12}\b/)[0];
+  const { cookie } = await call(login(code));
+  const { data } = await call({ ...proposal, contact }, { cookie }, booking);
+  assert.equal(data.copied, true);
+  await call({ action: "copy", token: data.copyToken }, { cookie }, booking);
+  await call(
+    { action: "advice", name: contact.name, email: contact.email },
+    {},
+    campaign,
+  );
+  assert.equal(messages.length, 7);
+  for (const message of messages) {
+    assert.deepEqual(message.getAll("to"), [config.devMailTo]);
+    assert.deepEqual(message.getAll("h:Reply-To"), [config.devMailTo]);
+    assert.equal(message.has("cc") || message.has("bcc"), false);
+  }
 });
 
 test("Inloggningskoder kräver ingen intern mottagare", async (t) => {

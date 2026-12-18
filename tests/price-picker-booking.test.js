@@ -135,6 +135,16 @@ test("En samtidig förfrågan levereras en gång och kundkvittot visar kampanj u
   });
 });
 
+test("Felaktig testadress stoppar utskicket och en tom adress använder CMS", async (t) => {
+  const { request, messages } = setup(t);
+  request.config.devMailTo = "one@example.invalid,two@example.invalid";
+  await assert.rejects(sendBooking(request), { statusCode: 503 });
+  assert.equal(messages.length, 0);
+  request.config.devMailTo = "   ";
+  await sendBooking(request);
+  assert.equal(messages[0].get("to"), "owner@example.invalid");
+});
+
 test("Ogiltig mottagare i CMS stoppar utskick före reservation", async (t) => {
   const { request, messages } = setup(t);
   for (const recipient of [

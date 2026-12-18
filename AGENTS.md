@@ -15,7 +15,7 @@
 | Framework    | **Nuxt 4** (Vue 3, Nitro)                        |
 | Styling      | **Tailwind CSS v4** (via `@tailwindcss/vite`)    |
 | State        | **Pinia**                                       |
-| CMS          | **framecore-cms 0.3.5** (shared Nuxt module)     |
+| CMS          | **framecore-cms 0.3.6** (shared Nuxt module)     |
 | Database     | **Cloudflare D1** (SQLite) via **Drizzle ORM**   |
 | File storage | **Cloudflare R2**                                |
 | Deploy       | **Cloudflare Pages** (`cloudflare_pages` preset) |
@@ -228,6 +228,7 @@ fallback reply address for booking receipts.
 
 ### Private (server-only)
 - `NUXT_MAILGUN_API_KEY` — Mailgun API key
+- `NUXT_DEV_MAIL_TO` — Private test inbox for all site and CMS mail and replies. Leave unset in production.
 - `NUXT_CMS_MAILGUN_DOMAIN` — CMS password email domain (defaults to `mg.framecore.se`)
 - `NUXT_CMS_MAILGUN_BASE_URL` — Optional CMS Mailgun endpoint (defaults to `https://api.eu.mailgun.net`)
 - `NUXT_CMS_SESSION_PASSWORD` — Random secret of at least 32 characters; required locally and in Cloudflare production/preview

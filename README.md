@@ -8,7 +8,7 @@ See [package.json](./package.json) for development and build scripts.
 ## CMS
 
 The site imports [framecore-cms](https://github.com/ArtMooney/framecore-cms),
-pinned to `0.3.5` in `package.json` and `package-lock.json`. The module provides
+pinned to `0.3.6` in `package.json` and `package-lock.json`. The module provides
 `/admin`, `/cms/*` and CMS styles. Keep site-specific tables, fields and content
 templates in `server/cms.config.ts`. The schema and migrations stay in this repo.
 
@@ -32,8 +32,19 @@ copy the previous recipient into this field before deploying the new code.
   internal copies and advice requests. It also sends contact confirmations
   and receives replies to booking receipts when no ADinQ seller address applies.
 
-Local development sends real mail to the configured addresses. Use the
-automated tests for simulated delivery.
+### Local email
+
+Set `NUXT_DEV_MAIL_TO` in your local `.env` to one private inbox before starting
+Nuxt. All outgoing mail and replies go there, including customer receipts,
+seller copies, partner requests, login codes and CMS password resets. The
+sender and the addresses stored in D1 stay unchanged. A malformed address
+blocks delivery. A missing or blank value sends real mail to the original
+recipients. Leave the variable unset in production.
+
+Restart Nuxt after changing the test address. The installed CMS package
+uses the same setting as the site.
+
+### CMS delivery and development
 
 The CMS sending domain
 defaults to `mg.framecore.se`. Use `NUXT_CMS_MAILGUN_DOMAIN` to change the domain
@@ -42,7 +53,7 @@ Cloudflare must provide the existing `DB` (D1) and `FILES` (R2) bindings.
 
 For local CMS development, run `npm install ../framecore-cms` with the repositories
 side by side, then restart the dev server. Before committing or deploying, restore
-the released dependency with `npm install "github:ArtMooney/framecore-cms#0.3.5"`
+the released dependency with `npm install "github:ArtMooney/framecore-cms#0.3.6"`
 and commit both package files.
 
 ## Price picker

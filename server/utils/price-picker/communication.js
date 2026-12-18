@@ -1,5 +1,9 @@
 import { createError } from "h3";
-import { getEmailSettings, validAddress } from "../mailgun/email-settings.js";
+import {
+  getDevMailTo,
+  getEmailSettings,
+  validAddress,
+} from "../mailgun/email-settings.js";
 import { sendEmail } from "../mailgun/send-email.js";
 
 export function mailConfig(event) {
@@ -65,18 +69,20 @@ export function safeField(value, max = 100, required = false) {
 export async function deliveryConfig(db, config, options) {
   return {
     ...(await getEmailSettings(db, options)),
-    apiKey: config.mailgunApiKey,
+    mailgunApiKey: config.mailgunApiKey,
+    // Validate before reserving a request or consuming a one-time copy.
+    devMailTo: getDevMailTo(config),
   };
 }
 
-export async function deliver({ from, apiKey }, to, subject, text, replyTo) {
-  if (!apiKey || !to) return false;
+export async function deliver(mail, to, subject, text, replyTo) {
+  if (!mail.mailgunApiKey || !to) return false;
   return sendEmail(
-    from,
+    mail.from,
     to,
     subject,
     text,
-    apiKey,
+    mail,
     validAddress(replyTo) ? replyTo : undefined,
   )
     .then((response) => Boolean(response?.id))
