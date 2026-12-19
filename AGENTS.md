@@ -15,7 +15,7 @@
 | Framework    | **Nuxt 4** (Vue 3, Nitro)                        |
 | Styling      | **Tailwind CSS v4** (via `@tailwindcss/vite`)    |
 | State        | **Pinia**                                       |
-| CMS          | **framecore-cms 0.3.6** (shared Nuxt module)     |
+| CMS          | **framecore-cms 0.4.0** (shared Nuxt module)     |
 | Database     | **Cloudflare D1** (SQLite) via **Drizzle ORM**   |
 | File storage | **Cloudflare R2**                                |
 | Deploy       | **Cloudflare Workers** (`cloudflare_module` preset) |
@@ -129,7 +129,7 @@ adinq/
 │   │   ├── schema.ts             # Drizzle schema (all tables)
 │   │   └── client.ts             # useDrizzle() helper
 │   └── utils/
-│       ├── check-login.js        # Basic auth check
+│       ├── require-same-origin.js # Form and price picker origin checks
 │       └── mailgun/send-email.js # Mailgun integration
 ├── migrations/                   # Drizzle SQL migrations
 ├── scripts/
@@ -189,10 +189,10 @@ labels and static content per page/component. The shared `framecore-cms` module 
 - Import paths: `~~/server/...` (tilde prefix)
 
 ### Authentication
-- **Two-step auth**: Basic Auth (header) + CMS user login followed by an encrypted HttpOnly session cookie
-- Public APIs (`server/api/`) only require Basic Auth
-- The shared module's protected `/cms/*` routes require both Basic Auth and a CMS session;
-  `/cms/static` keeps the public site's Basic Auth contract
+- Public content APIs and `/cms/static` are accessible without credentials.
+- The CMS protects admin operations with an encrypted HttpOnly session cookie.
+- The price picker uses separate staff sessions and server-side role checks.
+- Contact and unsubscribe forms use same-origin POST and Turnstile when configured.
 
 ### Pinia stores
 - Defined with `defineStore()` (Options syntax, not Setup syntax)
@@ -237,13 +237,9 @@ fallback reply address for booking receipts.
 - `NUXT_CMS_SESSION_PASSWORD` — Random secret of at least 32 characters; required locally and in Cloudflare production/preview
 - `NUXT_UNSUBSCRIBE_TO` — Unsubscribe address
 - `NUXT_PICKER_TURNSTILE_SECRET` — Server verification for contact, unsubscribe and the price picker
-- `NUXT_USERNAME` — Basic Auth username
-- `NUXT_USERPASS` — Basic Auth password
 
 ### Public (exposed to the client)
 - `NUXT_PICKER_TURNSTILE_SITE` — Shared widget sitekey, exposed as `public.turnstileSite`
-- `NUXT_PUBLIC_USERNAME` — Public Basic Auth username
-- `NUXT_PUBLIC_USERPASS` — Public Basic Auth password
 
 ### Drizzle/Cloudflare (used in drizzle.config.ts)
 - `NUXT_CLOUDFLARE_ACCOUNT_ID`
@@ -268,15 +264,11 @@ const staticContent = computed(
 useCmsSeo("SEO page - Index");
 ```
 
-### Server API handler with auth
+### Public content API handler
 ```js
 export default defineEventHandler(async (event) => {
-  const config = useRuntimeConfig();
-  const headers = getHeaders(event);
-  if (!(await checkLogin(headers, config.userName, config.userPass))) {
-    throw createError({ statusCode: 401, statusMessage: "Unauthorized" });
-  }
-  // ...
+  const db = useDrizzle(event.context.cloudflare.env.DB);
+  return db.select().from(medarbetare).all();
 });
 ```
 

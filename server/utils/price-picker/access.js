@@ -9,7 +9,7 @@ import {
   price_picker_sessions as sessions,
   price_picker_staff as staff,
 } from "~~/server/db/schema";
-import { checkLogin } from "../check-login";
+import { requireSameOrigin } from "../require-same-origin.js";
 
 export const pickerCookie = "adinq-picker";
 export const pickerCookieOptions = {
@@ -22,18 +22,8 @@ export const pickerCookieOptions = {
 
 export async function pickerRequest(event) {
   setResponseHeader(event, "Cache-Control", "private, no-store");
-  const config = useRuntimeConfig(event);
   const headers = getHeaders(event);
-  const url = event.context.cloudflare?.request?.url || getRequestURL(event);
-  if (
-    headers["sec-fetch-site"] === "cross-site" ||
-    (headers.origin && headers.origin !== new URL(url).origin)
-  ) {
-    throw createError({ statusCode: 403 });
-  }
-  if (!(await checkLogin(headers, config.userName, config.userPass))) {
-    throw createError({ statusCode: 401 });
-  }
+  requireSameOrigin(event, headers);
   if (event.method === "POST") {
     if (headers["content-type"]?.split(";")[0] !== "application/json")
       throw createError({ statusCode: 415 });
@@ -44,7 +34,6 @@ export async function pickerRequest(event) {
   return useDrizzle(event.context.cloudflare.env.DB);
 }
 
-// The site's public Basic Auth is not proof of staff access.
 export async function pickerIdentity(event, db) {
   const token = getCookie(event, pickerCookie);
   if (!token) return { role: "customer" };

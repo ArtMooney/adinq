@@ -35,11 +35,8 @@ export default {
   },
   emits: ["sent"],
   data() {
-    const config = useRuntimeConfig().public;
     return {
-      site: config.turnstileSite,
-      userName: config.userName,
-      userPass: config.userPass,
+      site: useRuntimeConfig().public.turnstileSite,
       challenge: "",
       busy: false,
       error: "",
@@ -63,9 +60,6 @@ export default {
       try {
         await $fetch("/api/" + this.action, {
           method: "POST",
-          headers: {
-            Authorization: "Basic " + btoa(this.userName + ":" + this.userPass),
-          },
           body,
         });
         this.$emit("sent");

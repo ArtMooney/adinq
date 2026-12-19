@@ -1,16 +1,4 @@
-import { checkLogin } from "../utils/check-login.js";
-
 export default defineEventHandler(async (event) => {
-  const config = useRuntimeConfig();
-  const headers = getHeaders(event);
-
-  if (!(await checkLogin(headers, config.userName, config.userPass))) {
-    throw createError({
-      statusCode: 401,
-      statusMessage: "Login failed",
-    });
-  }
-  
   const query = getQuery(event);
   const qcardUrl = query.url;
 

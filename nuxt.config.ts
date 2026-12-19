@@ -38,12 +38,8 @@ export default defineNuxtConfig({
     pickerTurnstileSecret: "",
     pickerTurnstileSite: "",
     unsubscribeTo: process.env.NUXT_UNSUBSCRIBE_TO,
-    userName: process.env.NUXT_USERNAME,
-    userPass: process.env.NUXT_USERPASS,
 
     public: {
-      userName: process.env.NUXT_PUBLIC_USERNAME,
-      userPass: process.env.NUXT_PUBLIC_USERPASS,
       imageBaseUrl: "/media",
       turnstileSite: "",
     },

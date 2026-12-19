@@ -33,10 +33,7 @@ export default {
   },
 
   data() {
-    const config = useRuntimeConfig();
     return {
-      userName: config.public.userName,
-      userPass: config.public.userPass,
       player: null,
       videoSrc: "",
       errorLoading: false,
@@ -62,13 +59,6 @@ export default {
       try {
         return await $fetch(
           `/api/qcard?url=${encodeURIComponent(this.videoLink)}`,
-          {
-            method: "GET",
-            headers: {
-              Authorization:
-                "Basic " + btoa(this.userName + ":" + this.userPass),
-            },
-          },
         );
       } catch (err) {
         console.error("Failed to fetch Q-card video:", err);

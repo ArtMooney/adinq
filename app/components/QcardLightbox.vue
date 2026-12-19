@@ -43,10 +43,7 @@ export default {
   },
 
   data() {
-    const config = useRuntimeConfig();
     return {
-      userName: config.public.userName,
-      userPass: config.public.userPass,
       scrollY: 0,
       originalPaddingRight: 0,
       videoUrl: "",
@@ -65,13 +62,6 @@ export default {
       try {
         return await $fetch(
           `/api/qcard?url=${encodeURIComponent(this.lightboxUrl)}`,
-          {
-            method: "GET",
-            headers: {
-              Authorization:
-                "Basic " + btoa(this.userName + ":" + this.userPass),
-            },
-          },
         );
       } catch (err) {
         console.error("Failed to fetch Q-card video:", err);

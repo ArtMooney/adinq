@@ -1032,7 +1032,6 @@ function filledValues(obj) {
 export default {
   data() {
     return {
-      apiConfig: useRuntimeConfig().public,
       catalog: null,
       preview: null,
       matchDuration: true,
@@ -1792,12 +1791,10 @@ export default {
     },
     money: (value) => currency.format(value),
     request(path, body) {
-      const { userName, userPass } = this.apiConfig;
       return $fetch("/api/price-picker/" + path, {
         method: body ? "POST" : "GET",
         body,
         retry: 0,
-        headers: { Authorization: "Basic " + btoa(userName + ":" + userPass) },
       });
     },
     onPageShow(event) {

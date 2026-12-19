@@ -1,16 +1,17 @@
-import { checkLogin } from "../check-login.js";
+import { requireSameOrigin } from "../require-same-origin.js";
 import { verifyTurnstile } from "../turnstile.js";
 import { validAddress } from "./email-settings.js";
 
 export async function readMailForm(event, action) {
-  const config = useRuntimeConfig(event);
-  if (
-    !(await checkLogin(getHeaders(event), config.userName, config.userPass))
-  ) {
-    throw createError({ statusCode: 401, statusMessage: "Login failed" });
-  }
+  if (event.method !== "POST") throw createError({ statusCode: 405 });
+  requireSameOrigin(event);
 
-  const form = await readFormData(event);
+  const form = await readFormData(event).catch(() => {
+    throw createError({
+      statusCode: 400,
+      message: "Det gick inte att läsa formuläret.",
+    });
+  });
   const token = form.get("challenge");
   form.delete("challenge");
   form.delete("cf-turnstile-response");

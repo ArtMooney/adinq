@@ -1,7 +1,6 @@
 <script setup>
 import IconQlementineIconsChevronDoubleDown16 from "~icons/qlementine-icons/chevron-double-down-16";
 
-const config = useRuntimeConfig();
 const staticContentStore = useStaticContentStore();
 const staticContent = computed(
   () => staticContentStore.getContentByTitle("page - Priser").content,
@@ -15,10 +14,6 @@ definePageMeta({
 
 const { data: prices, error } = await useFetch("/api/prices", {
   method: "GET",
-  headers: {
-    Authorization:
-      "Basic " + btoa(config.public.userName + ":" + config.public.userPass),
-  },
   default: () => [],
 });
 </script>

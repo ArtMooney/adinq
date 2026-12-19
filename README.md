@@ -33,9 +33,8 @@ Workers can read a private bucket. Keep the public R2 URL enabled while the
 old Pages deployment serves the live site. Check for any remaining direct
 links before disabling public access to R2.
 
-Set `NUXT_USERNAME`, `NUXT_USERPASS` and the matching `NUXT_PUBLIC_USERNAME` and
-`NUXT_PUBLIC_USERPASS` at build time in both tabs. The Basic Auth pair is
-public in the browser. Use separate Worker runtime secrets for mail, CMS
+The site and CMS no longer use the deprecated Basic Auth variables in
+`.env.example`. Use separate Worker runtime secrets for mail, CMS
 sessions and the price picker in production and Previews Base (see below).
 
 **Previews share production data.** Both `DB` and `FILES` point to `adinq`
@@ -54,13 +53,13 @@ limits on submissions and login attempts still apply.
 ## CMS
 
 The site imports [framecore-cms](https://github.com/ArtMooney/framecore-cms),
-pinned to `0.3.6` in `package.json` and `package-lock.json`. The module provides
+pinned to `0.4.0` in `package.json` and `package-lock.json`. The module provides
 `/admin`, `/cms/*` and CMS styles. Keep site-specific tables, fields and content
 templates in `server/cms.config.ts`. The schema and migrations stay in this repo.
 
 Copy `.env.example` to `.env` for a new checkout and fill in the site's values.
-The existing `NUXT_USERNAME` / `NUXT_USERPASS` and matching public variables
-remain supported. Set `NUXT_CMS_SESSION_PASSWORD` to a random secret of at least
+`GET /cms/static` returns all static content publicly. Admin operations require
+a CMS session. Set `NUXT_CMS_SESSION_PASSWORD` to a random secret of at least
 32 characters, generated with `openssl rand -hex 32`. This key protects CMS
 sessions. Keep it stable and private.
 Set a separate secret in each Cloudflare production/preview environment
@@ -100,7 +99,7 @@ Cloudflare must provide the existing `DB` (D1) and `FILES` (R2) bindings.
 
 For local CMS development, run `npm install ../framecore-cms` with the repositories
 side by side, then restart the dev server. Before committing or deploying, restore
-the released dependency with `npm install "github:ArtMooney/framecore-cms#0.3.6"`
+the released dependency with `npm install "github:ArtMooney/framecore-cms#0.4.0"`
 and commit both package files.
 
 ## Price picker

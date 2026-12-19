@@ -18,17 +18,9 @@ export const useStaticContentStore = defineStore("staticContent", {
         return;
       }
 
-      const config = useRuntimeConfig();
-      const authHeaders = {
-        Authorization:
-          "Basic " +
-          btoa(config.public.userName + ":" + config.public.userPass),
-      };
-
       try {
         const { data, error } = await useFetch("/cms/static", {
           method: "GET",
-          headers: authHeaders,
           default: () => [],
           key: "all-static-content",
         });

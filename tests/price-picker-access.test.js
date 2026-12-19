@@ -31,8 +31,6 @@ const hooks = registerHooks({
   },
 });
 const config = {
-  userName: "mock",
-  userPass: "mock",
   mailgunApiKey: "mock",
   pickerSecret: "test-only-campaign-draft-key-longer-than-32",
 };
@@ -192,7 +190,6 @@ function setup(t, env = {}, origin = "https://example.invalid") {
     const req = {
       method: body ? "POST" : "GET",
       headers: {
-        authorization: "Basic " + btoa("mock:mock"),
         "content-type": "application/json",
         "content-length": String(
           body ? Buffer.byteLength(JSON.stringify(body)) : 0,
@@ -520,8 +517,8 @@ test("Kundens val kontrolleras mot CMS och serverns pris både vid beräkning oc
 
 test("Inaktiva och okända får inget mejl. Försök och utskick begränsas", async (t) => {
   const { call, sql, code, messages } = setup(t);
-  await assert.rejects(call(request, { authorization: "" }), {
-    statusCode: 401,
+  await assert.rejects(call(request, { "sec-fetch-site": "cross-site" }), {
+    statusCode: 403,
   });
   await assert.rejects(call(request, { origin: "https://other.invalid" }), {
     statusCode: 403,
@@ -1477,6 +1474,37 @@ test("Mejlad kampanjlänk skapas av servern och saknar fritext och fakturauppgif
   assert.deepEqual(restored.data.selection, proposal.selection);
   await assert.rejects(call(data, {}, campaign), { statusCode: 429 });
 });
+test("Kontakt och avregistrering avvisar andra metoder och anrop från andra webbplatser", async () => {
+  for (const handler of [contactForm, unsubscribe]) {
+    for (const [method, headers, statusCode] of [
+      ["GET", {}, 405],
+      ["POST", { origin: "https://other.invalid" }, 403],
+      ["POST", { "sec-fetch-site": "cross-site" }, 403],
+    ]) {
+      const event = h3.createEvent({ method, headers });
+      event.context.cloudflare = { request: new Request(previewOrigin) };
+      await assert.rejects(handler(event), { statusCode });
+    }
+  }
+});
+
+test("Oläsliga formulär stoppas före verifiering och utskick", async (t) => {
+  const { db, messages } = setup(t);
+  globalThis.readFormData = async () => {
+    throw new TypeError("Invalid form data");
+  };
+  t.after(() => delete globalThis.readFormData);
+  for (const handler of [contactForm, unsubscribe]) {
+    const event = h3.createEvent({ method: "POST", headers: {} });
+    event.context.cloudflare = {
+      env: { DB: db },
+      request: new Request(previewOrigin),
+    };
+    await assert.rejects(handler(event), { statusCode: 400 });
+  }
+  assert.equal(messages.length, 0);
+});
+
 test("Kontakt, tackmejl och avregistrering går bara till testadressen när den är satt", async (t) => {
   const { db, sql, messages } = setup(t);
   assert.equal(fieldsConfig.settings.emailTo.type, "email");
@@ -1492,10 +1520,11 @@ test("Kontakt, tackmejl och avregistrering går bara till testadressen när den 
     delete config.unsubscribeTo;
     delete config.devMailTo;
   });
-  const event = h3.createEvent({
-    headers: { authorization: "Basic " + btoa("mock:mock") },
-  });
-  event.context.cloudflare = { env: { DB: db } };
+  const event = h3.createEvent({ method: "POST", headers: {} });
+  event.context.cloudflare = {
+    env: { DB: db },
+    request: new Request(previewOrigin),
+  };
   sql.exec("UPDATE settings SET email_to = ''");
   await assert.rejects(contactForm(event), { statusCode: 503 });
   assert.equal(messages.length, 0);
@@ -1571,7 +1600,7 @@ test("Kontakt och avregistrering kräver Turnstile för rätt formulär och vär
   const { db, messages } = setup(t);
   const event = h3.createEvent({
     method: "POST",
-    headers: { authorization: "Basic " + btoa("mock:mock") },
+    headers: { origin: new URL(previewOrigin).origin },
   });
   const env = {
     DB: db,
