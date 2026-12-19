@@ -5,7 +5,7 @@ import { siteOrigin } from "./shared/site.js";
 export default defineNuxtConfig({
   compatibilityDate: "2025-11-24",
 
-  devtools: { enabled: true },
+  devtools: { enabled: false },
 
   css: ["~/assets/css/main.css", "leaflet/dist/leaflet.css"],
 
