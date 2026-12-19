@@ -80,7 +80,7 @@ export default {
         if (!this.$refs.slot || !this.size || this.id != null) return;
         this.id = api.render(this.$refs.slot, {
           sitekey: this.site,
-          appearance: "interaction-only",
+          appearance: "always",
           "response-field": false,
           execution: "render",
           size: this.size,

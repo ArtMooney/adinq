@@ -386,9 +386,9 @@ electronic signature provider.
 ## Turnstile for public forms
 
 The contact form, unsubscribe form and price picker reuse one widget. Select
-**Managed** in the [Cloudflare widget settings](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/).
-The shared component uses `interaction-only` so the widget appears only when
-Cloudflare asks the visitor to interact.
+**Non-interactive** in the [Cloudflare widget settings](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/).
+The shared component uses `appearance: "always"` so visitors can see the
+verification status without having to interact with the widget.
 
 Keep the existing Worker bindings. `NUXT_PICKER_TURNSTILE_SITE` is the public
 sitekey and `NUXT_PICKER_TURNSTILE_SECRET` is server-only. Configure both in
