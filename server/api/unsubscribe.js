@@ -1,28 +1,11 @@
 import { useDrizzle } from "~~/server/db/client.ts";
 import { getEmailSettings } from "../utils/mailgun/email-settings.js";
 import { sendEmail } from "../utils/mailgun/send-email.js";
-import { checkLogin } from "../utils/check-login.js";
+import { readMailForm } from "../utils/mailgun/read-mail-form.js";
 
 export default defineEventHandler(async (event) => {
-  const config = useRuntimeConfig();
-  const headers = getHeaders(event);
-
-  if (!(await checkLogin(headers, config.userName, config.userPass))) {
-    throw createError({
-      statusCode: 401,
-      statusMessage: "Login failed",
-    });
-  }
-
-  const formData = await readFormData(event);
-  const formDataJson = Object.fromEntries(formData);
-
-  if (Object.keys(formDataJson).length === 0) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: "No form data provided",
-    });
-  }
+  const config = useRuntimeConfig(event);
+  const formDataJson = await readMailForm(event, "unsubscribe");
 
   const db = useDrizzle(event.context.cloudflare.env.DB);
   const { from } = await getEmailSettings(db);

@@ -33,7 +33,10 @@ function ready() {
   return loader;
 }
 export default {
-  props: { site: String },
+  props: {
+    site: { type: String, required: true },
+    action: { type: String, required: true },
+  },
   emits: ["change"],
   data: () => ({ id: null, size: null, failed: false }),
   mounted() {
@@ -48,6 +51,15 @@ export default {
       this.load();
     });
     this.observer.observe(this.$refs.slot);
+  },
+  activated() {
+    if (this.$refs.slot) this.observer?.observe(this.$refs.slot);
+  },
+  deactivated() {
+    this.observer?.disconnect();
+    this.size = null;
+    this.remove();
+    this.$emit("change", "");
   },
   beforeUnmount() {
     this.observer?.disconnect();
@@ -65,19 +77,20 @@ export default {
       this.remove();
       try {
         const api = await ready();
-        if (!this.$refs.slot || this.id != null) return;
+        if (!this.$refs.slot || !this.size || this.id != null) return;
         this.id = api.render(this.$refs.slot, {
-          // Non-Interactive is selected on the Cloudflare widget for this sitekey.
           sitekey: this.site,
-          appearance: "always",
+          appearance: "interaction-only",
+          "response-field": false,
           execution: "render",
           size: this.size,
           language: "sv",
-          action: "price_picker",
+          action: this.action,
           callback: (token) => {
             this.failed = false;
             this.$emit("change", token);
           },
+          "timeout-callback": () => this.$emit("change", ""),
           "expired-callback": () => this.$emit("change", ""),
           "error-callback": () => {
             this.failed = true;

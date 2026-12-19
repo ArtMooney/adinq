@@ -1567,6 +1567,99 @@ test("Rådgivning kan begäras före första platsvalet", async (t) => {
   assert.equal(messages[0].get("from"), "Sender <sender@example.invalid>");
   assert.match(messages[0].get("text"), /Kan jag välja andra datum/);
 });
+test("Kontakt och avregistrering kräver Turnstile för rätt formulär och värd", async (t) => {
+  const { db, messages } = setup(t);
+  const event = h3.createEvent({
+    method: "POST",
+    headers: { authorization: "Basic " + btoa("mock:mock") },
+  });
+  const env = {
+    DB: db,
+    NUXT_PICKER_TURNSTILE_SITE: "site",
+    NUXT_PICKER_TURNSTILE_SECRET: "server-secret",
+  };
+  event.context.cloudflare = {
+    env,
+    request: new Request(previewOrigin, {
+      headers: { "cf-connecting-ip": "192.0.2.1" },
+    }),
+  };
+  config.unsubscribeTo = "unsubscribe@example.invalid";
+  t.after(() => {
+    delete globalThis.readFormData;
+    delete config.unsubscribeTo;
+  });
+  const mailFetch = globalThis.$fetch;
+  const verified = [];
+  globalThis.$fetch = async (url, options) => {
+    if (url !== "https://challenges.cloudflare.com/turnstile/v0/siteverify")
+      return mailFetch(url, options);
+    const token = options.body.get("response");
+    verified.push(token);
+    if (token === "offline") throw new Error("offline");
+    return {
+      success:
+        options.body.get("secret") === "server-secret" && token !== "invalid",
+      hostname:
+        token === "wrong-host"
+          ? "other.invalid"
+          : new URL(previewOrigin).hostname,
+      action: token.startsWith("unsubscribe") ? "unsubscribe" : "contact",
+    };
+  };
+  const submit = (handler, token) => {
+    globalThis.readFormData = async () => {
+      const body = new FormData();
+      body.set("email", "visitor@example.invalid");
+      body.set("message", "Hej");
+      body.set("clientip", "untrusted");
+      body.set("cf-turnstile-response", "hidden-token");
+      if (token) body.set("challenge", token);
+      return body;
+    };
+    return handler(event);
+  };
+  for (const handler of [contactForm, unsubscribe]) {
+    for (const token of [
+      "",
+      "x".repeat(2049),
+      "invalid",
+      "wrong-host",
+      "offline",
+    ]) {
+      await assert.rejects(submit(handler, token), { statusCode: 400 });
+    }
+  }
+  assert.deepEqual(verified, [
+    "invalid",
+    "wrong-host",
+    "offline",
+    "invalid",
+    "wrong-host",
+    "offline",
+  ]);
+  await assert.rejects(submit(contactForm, "unsubscribe-token"), {
+    statusCode: 400,
+  });
+  await assert.rejects(submit(unsubscribe, "contact-token"), {
+    statusCode: 400,
+  });
+  env.NUXT_PICKER_TURNSTILE_SITE = "";
+  await assert.rejects(submit(unsubscribe, "unsubscribe-token"), {
+    statusCode: 503,
+  });
+  assert.equal(messages.length, 0);
+
+  env.NUXT_PICKER_TURNSTILE_SITE = "site";
+  await submit(contactForm, "contact-token");
+  await submit(unsubscribe, "unsubscribe-token");
+  assert.equal(messages.length, 3);
+  assert.match(messages[0].get("text"), /192\.0\.2\.1/);
+  assert.equal(messages[2].get("to"), config.unsubscribeTo);
+  for (const message of messages)
+    assert.doesNotMatch(message.get("text"), /-token|server-secret|untrusted/);
+});
+
 function enableTurnstile(t) {
   config.pickerTurnstileSecret = "mock-server-secret";
   config.pickerTurnstileSite = "mock-site";

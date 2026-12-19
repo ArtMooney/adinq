@@ -236,10 +236,12 @@ fallback reply address for booking receipts.
 - `NUXT_CMS_MAILGUN_BASE_URL` — Optional CMS Mailgun endpoint (defaults to `https://api.eu.mailgun.net`)
 - `NUXT_CMS_SESSION_PASSWORD` — Random secret of at least 32 characters; required locally and in Cloudflare production/preview
 - `NUXT_UNSUBSCRIBE_TO` — Unsubscribe address
+- `NUXT_PICKER_TURNSTILE_SECRET` — Server verification for contact, unsubscribe and the price picker
 - `NUXT_USERNAME` — Basic Auth username
 - `NUXT_USERPASS` — Basic Auth password
 
 ### Public (exposed to the client)
+- `NUXT_PICKER_TURNSTILE_SITE` — Shared widget sitekey, exposed as `public.turnstileSite`
 - `NUXT_PUBLIC_USERNAME` — Public Basic Auth username
 - `NUXT_PUBLIC_USERPASS` — Public Basic Auth password
 

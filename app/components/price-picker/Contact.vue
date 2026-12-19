@@ -122,7 +122,8 @@
           : "Jag har granskat uppgifterna och vill att ADinQ kontaktar mig om kampanjen. Förfrågan är inte bindande."
       }}
     </label>
-    <PricePickerChallenge
+    <TurnstileChallenge
+      action="price_picker"
       v-if="active && site"
       ref="challenge"
       :site="site"

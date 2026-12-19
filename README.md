@@ -383,31 +383,26 @@ Printouts include the terms as an appendix. Offers and non-binding
 enquiries display them for information only. There is no separate
 electronic signature provider.
 
-### Turnstile for the price picker
+## Turnstile for public forms
 
-Use Turnstile **only in production** (`www.adinq.se`). Leave both Turnstile keys unset
-for local development and preview deployments. Honeypot, rate and duplicate
-checks still apply. Setting only one key blocks submissions.
+The contact form, unsubscribe form and price picker reuse one widget. Select
+**Managed** in the [Cloudflare widget settings](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/).
+The shared component uses `interaction-only` so the widget appears only when
+Cloudflare asks the visitor to interact.
 
-For a temporary Preview test, allow the exact branch hostname, set both
-Turnstile keys in Preview and set `NUXT_DEV_MAIL_TO` to a private test inbox.
-Keep `NUXT_PICKER_SECRET` configured. Redeploy the branch before testing.
-Without a test inbox, advice requests go to the real CMS recipient.
-After testing, remove the temporary hostname and Preview Turnstile keys.
+Keep the existing Worker bindings. `NUXT_PICKER_TURNSTILE_SITE` is the public
+sitekey and `NUXT_PICKER_TURNSTILE_SECRET` is server-only. Configure both in
+production. Leaving both unset disables verification for local development.
+Setting just one blocks protected submissions.
 
-To enable automatic checks for booking requests, campaign link emails and
-advice requests, select **Non-Interactive** when
-[creating the widget in Cloudflare](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/).
-The sitekey determines the mode. The form shows the check and waits for it
-to finish before enabling submission.
+The server checks the hostname and the expected action before sending mail.
+Contact uses `contact`, unsubscribe uses `unsubscribe`, and booking, advice
+and campaign link emails use `price_picker`. CMS authentication is separate.
 
-In the production environment, set `NUXT_PICKER_TURNSTILE_SITE` to
-the widget's sitekey and store `NUXT_PICKER_TURNSTILE_SECRET` as a server-only
-secret.
-
-When migrating to Cloudflare Workers, reuse the same widget and configure
-both keys on the production Worker. As long as the hostname remains
-`www.adinq.se`, the widget settings can stay unchanged.
+For preview testing, allow the exact branch hostname on the widget, configure
+both keys and set `NUXT_DEV_MAIL_TO` to a private test inbox. Without the test
+inbox, messages go to real recipients. The price picker also requires
+`NUXT_PICKER_SECRET`.
 
 Run `node --test tests/*.test.js` with no keys. The tests use synthetic
 contacts, in-memory SQLite and mocked Mailgun and Turnstile responses.

@@ -194,7 +194,8 @@
           autocomplete="off"
           aria-hidden="true"
         />
-        <PricePickerChallenge
+        <TurnstileChallenge
+          action="price_picker"
           v-if="site"
           ref="shareChallenge"
           :site="site"

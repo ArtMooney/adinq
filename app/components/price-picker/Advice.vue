@@ -33,7 +33,8 @@
       tabindex="-1"
       aria-hidden="true"
     />
-    <PricePickerChallenge
+    <TurnstileChallenge
+      action="price_picker"
       v-if="active && site"
       ref="challenge"
       :site="site"

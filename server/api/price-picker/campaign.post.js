@@ -1,3 +1,4 @@
+import { verifyTurnstile } from "~~/server/utils/turnstile";
 import {
   pickerIdentity,
   pickerRequest,
@@ -17,7 +18,6 @@ import {
   pickerConfig,
   requireDelivery,
   safeField,
-  verifyChallenge,
 } from "~~/server/utils/price-picker/communication";
 import { validAddress } from "~~/server/utils/mailgun/email-settings";
 import { validLeadTime } from "~~/server/utils/price-picker/periods";
@@ -118,7 +118,7 @@ export default defineEventHandler(async (event) => {
       });
     const name = advice ? safeField(body.name, 100, true) : null;
     const question = advice ? safeField(body.question ?? "", 500) : null;
-    await verifyChallenge(event, body.challenge, config);
+    await verifyTurnstile(event, body.challenge, "price_picker");
     const mail = await deliveryConfig(db, config, { requireRecipient: advice });
     const ref = await reserve(
       body.email.toLowerCase(),

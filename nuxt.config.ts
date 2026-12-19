@@ -16,7 +16,7 @@ export default defineNuxtConfig({
   nitro: {
     preset: "cloudflare_module",
     handlers: [
-      { middleware: true, handler: "~~/server/handlers/media-origin.js" },
+      { middleware: true, handler: "~~/server/handlers/public-config.js" },
       { route: "/media/**", handler: "~~/server/handlers/media.js" },
     ],
     cloudflare: {
@@ -45,6 +45,7 @@ export default defineNuxtConfig({
       userName: process.env.NUXT_PUBLIC_USERNAME,
       userPass: process.env.NUXT_PUBLIC_USERPASS,
       imageBaseUrl: "/media",
+      turnstileSite: "",
     },
   },
 

@@ -12,10 +12,6 @@ export function pickerConfig(event) {
   return {
     ...config,
     pickerSecret: env.NUXT_PICKER_SECRET ?? config.pickerSecret,
-    pickerTurnstileSecret:
-      env.NUXT_PICKER_TURNSTILE_SECRET ?? config.pickerTurnstileSecret,
-    pickerTurnstileSite:
-      env.NUXT_PICKER_TURNSTILE_SITE ?? config.pickerTurnstileSite,
   };
 }
 export function clientIp(event) {
@@ -24,34 +20,6 @@ export function clientIp(event) {
     "local"
   );
 }
-export async function verifyChallenge(event, token, config) {
-  const { pickerTurnstileSecret: secret, pickerTurnstileSite: site } = config;
-  if (!secret && !site) return;
-  if (!secret || !site)
-    throw createError({
-      statusCode: 503,
-      message: "Säkerhetskontrollen är inte konfigurerad.",
-    });
-  if (typeof token === "string" && token.length > 0 && token.length <= 2048) {
-    const body = new URLSearchParams({ secret, response: token });
-    const result = await $fetch(
-      "https://challenges.cloudflare.com/turnstile/v0/siteverify",
-      { method: "POST", body, retry: 0, timeout: 10000 },
-    ).catch(() => null);
-    if (
-      result?.success === true &&
-      result.action === "price_picker" &&
-      result.hostname === new URL(event.context.cloudflare.request.url).hostname
-    )
-      return;
-  }
-  throw createError({
-    statusCode: 400,
-    message:
-      "Säkerhetskontrollen misslyckades. Vänta tills den är klar och försök igen.",
-  });
-}
-
 export function safeField(value, max = 100, required = false) {
   if (
     typeof value !== "string" ||

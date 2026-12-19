@@ -1,4 +1,4 @@
-import { pickerConfig } from "~~/server/utils/price-picker/communication";
+import { turnstileConfig } from "~~/server/utils/turnstile";
 import {
   pickerRequest,
   pickerIdentity,
@@ -8,9 +8,8 @@ import { pickerCatalogue } from "~~/server/utils/price-picker/catalog";
 export default defineEventHandler(async (event) => {
   const db = await pickerRequest(event);
   const identity = await pickerIdentity(event, db);
-  const config = pickerConfig(event);
   return {
     ...(await pickerCatalogue(db, identity)),
-    turnstileSite: config.pickerTurnstileSite || "",
+    turnstileSite: turnstileConfig(event).site || "",
   };
 });

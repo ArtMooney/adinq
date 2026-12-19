@@ -1,3 +1,4 @@
+import { verifyTurnstile } from "~~/server/utils/turnstile";
 import {
   pickerRequest,
   pickerIdentity,
@@ -12,7 +13,6 @@ import { validLeadTime } from "~~/server/utils/price-picker/periods";
 import {
   clientIp,
   pickerConfig,
-  verifyChallenge,
 } from "~~/server/utils/price-picker/communication";
 
 export default defineEventHandler(async (event) => {
@@ -40,7 +40,7 @@ export default defineEventHandler(async (event) => {
       statusCode: 409,
       message: "Villkoren har ändrats. Ladda om sidan.",
     });
-  await verifyChallenge(event, body.challenge, config);
+  await verifyTurnstile(event, body.challenge, "price_picker");
   return sendBooking({
     ...request,
     event,
