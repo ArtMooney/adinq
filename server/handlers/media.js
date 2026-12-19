@@ -1,4 +1,4 @@
-import { defineEventHandler } from "h3";
+import { createError, defineEventHandler } from "h3";
 
 // Only these site assets and the CMS image directory are public.
 const siteFiles = new Set([
@@ -73,23 +73,45 @@ function byteRange(headers) {
     return { offset, length: Number(end) - offset + 1 };
 }
 
+// R2 appends the numeric error code to the binding's error message.
+async function readMedia(read) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await read();
+    } catch (error) {
+      if (!error?.message?.endsWith("(10043)")) throw error;
+      if (attempt === 3) {
+        throw createError({
+          statusCode: 503,
+          statusMessage: "Media temporarily unavailable",
+          cause: error,
+        });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));
+    }
+  }
+}
+
 export default defineEventHandler(async (event) => {
   const { request, env } = event.context.cloudflare;
-  const head = request.method === "HEAD";
-  if (!head && request.method !== "GET")
+  // Nitro's local Cloudflare proxy creates a GET request without headers.
+  const head = event.method === "HEAD";
+  if (!head && event.method !== "GET")
     return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
 
   const key = mediaKey(request.url);
   if (!key) return new Response(null, { status: 404 });
 
   const bucket = env.FILES;
-  const range = head ? undefined : byteRange(request.headers);
+  const range = head ? undefined : byteRange(event.headers);
   let object;
   try {
-    object = head ? await bucket.head(key) : await bucket.get(key, { range });
+    object = await readMedia(() =>
+      head ? bucket.head(key) : bucket.get(key, { range }),
+    );
   } catch (error) {
-    if (!range) throw error;
-    const info = await bucket.head(key);
+    if (!range || error.statusCode === 503) throw error;
+    const info = await readMedia(() => bucket.head(key));
     if (!info) return new Response(null, { status: 404 });
     // Only translate out-of-bounds requests. Other R2 failures must surface.
     if (!(range.offset >= info.size || range.suffix === 0 || info.size === 0))
@@ -110,7 +132,7 @@ export default defineEventHandler(async (event) => {
     "Content-Security-Policy":
       "default-src 'none'; style-src 'unsafe-inline'; sandbox",
   });
-  if (request.headers.get("If-None-Match") === object.httpEtag) {
+  if (event.headers.get("If-None-Match") === object.httpEtag) {
     await object.body?.cancel();
     return new Response(null, { status: 304, headers });
   }

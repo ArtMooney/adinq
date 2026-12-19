@@ -1,10 +1,40 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import adinq from "../app/providers/adinq.js";
 import media from "../server/handlers/media.js";
 
+test("Local images use /media directly while deployed images use Weserv", () => {
+  const image = (base, src) =>
+    adinq().getImage(
+      src,
+      { modifiers: { width: 120 } },
+      {
+        options: { runtimeConfig: { public: { imageBaseUrl: base } } },
+      },
+    ).url;
+  assert.equal(image("/media", "/adinq_vit.svg"), "/media/adinq_vit.svg");
+  assert.equal(
+    image("/media", "/media/cms-files/test.jpg"),
+    "/media/cms-files/test.jpg",
+  );
+  const remote = new URL(
+    image("https://preview.example/media", "/adinq_vit.svg"),
+  );
+  assert.equal(remote.hostname, "wsrv.nl");
+  assert.equal(
+    remote.searchParams.get("url"),
+    "https://preview.example/media/adinq_vit.svg",
+  );
+  assert.equal(remote.searchParams.get("w"), "120");
+});
+
 function request(path, files, options) {
-  const request = new Request(`https://preview.example/media/${path}`, options);
-  return media({ context: { cloudflare: { request, env: { FILES: files } } } });
+  const request = new Request(`https://preview.example/media/${path}`);
+  return media({
+    method: options?.method ?? "GET",
+    headers: new Headers(options?.headers),
+    context: { cloudflare: { request, env: { FILES: files } } },
+  });
 }
 
 const metadata = { size: 10, httpEtag: '"example"' };
@@ -49,6 +79,52 @@ test("Private keys, malformed paths and writes never reach the bucket", async ()
     (await request("pins/ica.png", { get: () => null })).status,
     404,
   );
+});
+
+test("A temporary R2 outage retries the same image read", async () => {
+  let attempts = 0;
+  const response = await request("priser-handslag.jpg", {
+    async get(key) {
+      assert.equal(key, "priser-handslag.jpg");
+      if (++attempts === 1) throw new Error("get: unavailable (10043)");
+      return { ...metadata, body: new Response("abcdefghij").body };
+    },
+  });
+  assert.equal(attempts, 2);
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "abcdefghij");
+});
+
+test("Persistent R2 outages stop after three retries without probing a range", async () => {
+  let attempts = 0;
+  await assert.rejects(
+    request(
+      "slow-motion-crowd.mp4",
+      {
+        get() {
+          attempts++;
+          throw new Error("get: unavailable (10043)");
+        },
+      },
+      { headers: { Range: "bytes=0-9" } },
+    ),
+    { statusCode: 503 },
+  );
+  assert.equal(attempts, 4);
+});
+
+test("Missing images and other R2 errors are never retried", async () => {
+  let attempts = 0;
+  const files = {
+    head() {
+      if (++attempts === 1) return null;
+      throw new Error("head: invalid metadata (10012)");
+    },
+  };
+  const head = () => request("adinq_vit.svg", files, { method: "HEAD" });
+  assert.equal((await head()).status, 404);
+  await assert.rejects(head(), /invalid metadata/);
+  assert.equal(attempts, 2);
 });
 
 test("HEAD and conditional requests return metadata without a body", async () => {

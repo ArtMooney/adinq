@@ -24,10 +24,14 @@ static filenames to `siteFiles` in [media.js](./server/handlers/media.js).
 Supported images directly under `cms-files/` are public automatically.
 Keep private files outside that directory.
 
-Pages and local development still use `NUXT_PUBLIC_IMAGE_BASE_URL`.
-Keep the public R2 URL enabled while Pages serves the live site. Before
-disabling it, point local development at a reachable Worker media URL
-(including `/media`) and check any other direct links to the old origin.
+Local development uses the same `/media/` route. The browser loads original
+images directly because Weserv cannot reach localhost. Wrangler's `FILES`
+binding uses `remote = true`, so local development needs Cloudflare access
+and local CMS uploads and deletions affect the shared bucket.
+
+Only Pages needs `NUXT_PUBLIC_IMAGE_BASE_URL`. Keep the public R2 URL
+enabled while Pages serves the live site and check any remaining direct
+links before disabling public access.
 
 Set `NUXT_PUBLIC_SITE_URL`, `NUXT_USERNAME`,
 `NUXT_USERPASS` and the matching `NUXT_PUBLIC_USERNAME` and
