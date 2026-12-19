@@ -15,7 +15,7 @@
 | Framework    | **Nuxt 4** (Vue 3, Nitro)                        |
 | Styling      | **Tailwind CSS v4** (via `@tailwindcss/vite`)    |
 | State        | **Pinia**                                       |
-| CMS          | **framecore-cms 0.4.0** (shared Nuxt module)     |
+| CMS          | **framecore-cms 0.5.0** (shared Nuxt module)     |
 | Database     | **Cloudflare D1** (SQLite) via **Drizzle ORM**   |
 | File storage | **Cloudflare R2**                                |
 | Deploy       | **Cloudflare Workers** (`cloudflare_module` preset) |
@@ -191,6 +191,7 @@ labels and static content per page/component. The shared `framecore-cms` module 
 ### Authentication
 - Public content APIs and `/cms/static` are accessible without credentials.
 - The CMS protects admin operations with an encrypted HttpOnly session cookie.
+- CMS login and reset limits use the private `schema.cmsAuthAttempts` table (migration 0017). Keep it out of `cmsTables`.
 - The price picker uses separate staff sessions and server-side role checks.
 - Contact and unsubscribe forms use same-origin POST and Turnstile when configured.
 

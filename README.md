@@ -53,7 +53,7 @@ limits on submissions and login attempts still apply.
 ## CMS
 
 The site imports [framecore-cms](https://github.com/ArtMooney/framecore-cms),
-pinned to `0.4.0` in `package.json` and `package-lock.json`. The module provides
+pinned to `0.5.0` in `package.json` and `package-lock.json`. The module provides
 `/admin`, `/cms/*` and CMS styles. Keep site-specific tables, fields and content
 templates in `server/cms.config.ts`. The schema and migrations stay in this repo.
 
@@ -78,6 +78,19 @@ copy the previous recipient into this field before deploying the new code.
   internal copies and advice requests. It also sends contact confirmations
   and receives replies to booking receipts when no ADinQ seller address applies.
 
+### CMS authentication limits
+
+Before deploying 0.5.0, apply [0017_cms_auth_attempts.sql](./migrations/0017_cms_auth_attempts.sql)
+once per database where the table is missing. For local development, run
+`npx wrangler d1 execute adinq --local --file=migrations/0017_cms_auth_attempts.sql`.
+Preview and production share the same remote database and CMS counters.
+Keep `schema.cmsAuthAttempts` out of `cmsTables`.
+
+The CMS allows 10 login requests and 5 password reset requests per IP per minute.
+Five failed logins for one account in 15 minutes start a 30-second delay that
+doubles up to 5 minutes. Each account can receive one reset email every 2
+minutes and at most 3 per hour.
+
 ### Local email
 
 Set `NUXT_DEV_MAIL_TO` in your local `.env` to one private inbox before starting
@@ -99,7 +112,7 @@ Cloudflare must provide the existing `DB` (D1) and `FILES` (R2) bindings.
 
 For local CMS development, run `npm install ../framecore-cms` with the repositories
 side by side, then restart the dev server. Before committing or deploying, restore
-the released dependency with `npm install "github:ArtMooney/framecore-cms#0.4.0"`
+the released dependency with `npm install "github:ArtMooney/framecore-cms#0.5.0"`
 and commit both package files.
 
 ## Price picker

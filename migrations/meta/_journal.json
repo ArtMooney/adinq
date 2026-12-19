@@ -120,6 +120,13 @@
       "when": 1797588082578,
       "tag": "0016_settings_email_to",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797701927970,
+      "tag": "0017_cms_auth_attempts",
+      "breakpoints": true
     }
   ]
 }

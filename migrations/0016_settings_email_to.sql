@@ -1,0 +1,1 @@
+ALTER TABLE `settings` ADD `email_to` text DEFAULT '' NOT NULL;

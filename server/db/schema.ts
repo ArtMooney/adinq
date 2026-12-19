@@ -1,5 +1,6 @@
 import {
   check,
+  index,
   sqliteTable,
   integer,
   text,
@@ -21,6 +22,20 @@ export const users = sqliteTable("users", {
     .$onUpdate(() => sql`CURRENT_TIMESTAMP`)
     .notNull(),
 });
+
+// Private login and password reset counters. Keep out of cmsTables.
+export const cmsAuthAttempts = sqliteTable(
+  "cms_auth_attempts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    bucket: text("bucket").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => [
+    index("cms_auth_bucket_expiry").on(t.bucket, t.expiresAt),
+    index("cms_auth_expiry").on(t.expiresAt),
+  ],
+);
 
 export const mediaproduktioner = sqliteTable("mediaproduktioner", {
   id: integer("id").primaryKey({ autoIncrement: true }),

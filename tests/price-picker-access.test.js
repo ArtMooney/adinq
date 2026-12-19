@@ -46,7 +46,8 @@ for (const name of [
 ])
   globalThis[name] = h3[name];
 globalThis.useRuntimeConfig = () => config;
-const { fieldsConfig } = await import("../server/cms.config.ts");
+const { fieldsConfig, cmsTables, schema } =
+  await import("../server/cms.config.ts");
 const { default: unsubscribe } = await import("../server/api/unsubscribe.js");
 const { default: contactForm } = await import("../server/api/contact.js");
 const { default: session } =
@@ -166,6 +167,7 @@ function setup(t, env = {}, origin = "https://example.invalid") {
     "0014_settings",
     "0015_settings_admin",
     "0016_settings_email_to",
+    "0017_cms_auth_attempts",
   ]) {
     sql.exec(
       readFileSync(
@@ -220,6 +222,28 @@ function setup(t, env = {}, origin = "https://example.invalid") {
   }
   return { db, sql, messages, call, code };
 }
+
+test("CMS kan använda inloggningsräknarna utan att exponera dem i admin", (t) => {
+  const { db, sql } = setup(t);
+  const attempts = schema.cmsAuthAttempts;
+  assert.equal(
+    cmsTables.some(({ id }) => id === "cmsAuthAttempts"),
+    false,
+  );
+  db.insert(attempts).values({ bucket: "test", expiresAt: 12345 }).run();
+  assert.deepEqual(db.select().from(attempts).get(), {
+    id: 1,
+    bucket: "test",
+    expiresAt: 12345,
+  });
+  assert.deepEqual(
+    sql
+      .pragma("index_list(cms_auth_attempts)")
+      .map(({ name }) => name)
+      .sort(),
+    ["cms_auth_bucket_expiry", "cms_auth_expiry"],
+  );
+});
 
 test("CMS-valen matchar databasens standardvärden och bara översta raden styr bokningsläget", async (t) => {
   const { call, sql } = setup(t);
