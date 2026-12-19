@@ -37,7 +37,6 @@ export default defineNuxtConfig({
     pickerSecret: "",
     pickerTurnstileSecret: "",
     pickerTurnstileSite: "",
-    unsubscribeTo: process.env.NUXT_UNSUBSCRIBE_TO,
 
     public: {
       imageBaseUrl: "/media",

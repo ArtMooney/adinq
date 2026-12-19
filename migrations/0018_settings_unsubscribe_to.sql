@@ -1,0 +1,1 @@
+ALTER TABLE `settings` ADD `unsubscribe_to` text DEFAULT '' NOT NULL;

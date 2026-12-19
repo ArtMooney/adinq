@@ -23,9 +23,12 @@ export function getDevMailTo(config) {
   return inbox;
 }
 
-export async function getEmailSettings(db, { requireRecipient = false } = {}) {
+export async function getEmailSettings(
+  db,
+  { requireRecipient = false, recipient = settings.emailTo } = {},
+) {
   const row = await db
-    .select({ from: settings.emailFrom, to: settings.emailTo })
+    .select({ from: settings.emailFrom, to: recipient })
     .from(settings)
     .where(eq(settings.id, 1))
     .get();

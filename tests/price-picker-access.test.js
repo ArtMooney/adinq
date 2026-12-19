@@ -168,6 +168,7 @@ function setup(t, env = {}, origin = "https://example.invalid") {
     "0015_settings_admin",
     "0016_settings_email_to",
     "0017_cms_auth_attempts",
+    "0018_settings_unsubscribe_to",
   ]) {
     sql.exec(
       readFileSync(
@@ -177,7 +178,7 @@ function setup(t, env = {}, origin = "https://example.invalid") {
     );
   }
   sql.exec(
-    "INSERT INTO settings (id, email_from, email_to) VALUES (1, 'Sender <sender@example.invalid>', 'bookings@example.invalid')",
+    "INSERT INTO settings (id, email_from, email_to, unsubscribe_to) VALUES (1, 'Sender <sender@example.invalid>', 'bookings@example.invalid', 'unsubscribe@example.invalid')",
   );
   const messages = [];
   globalThis.$fetch = async (_, { body }) => {
@@ -1529,6 +1530,39 @@ test("Oläsliga formulär stoppas före verifiering och utskick", async (t) => {
   assert.equal(messages.length, 0);
 });
 
+test("Avregistrering använder sin egen CMS-mottagare och stoppar utskick vid ogiltig adress", async (t) => {
+  const { db, sql, messages } = setup(t);
+  assert.equal(fieldsConfig.settings.unsubscribeTo.type, "email");
+  assert.equal(fieldsConfig.settings.unsubscribeTo.required, true);
+  globalThis.readFormData = async () =>
+    new Map([
+      ["email", "visitor@example.invalid"],
+      ["unsubscribeTo", "ignored@example.invalid"],
+    ]);
+  t.after(() => delete globalThis.readFormData);
+  const event = h3.createEvent({ method: "POST", headers: {} });
+  event.context.cloudflare = {
+    env: { DB: db },
+    request: new Request(previewOrigin),
+  };
+  const update = sql.prepare(
+    "UPDATE settings SET unsubscribe_to = ? WHERE id = 1",
+  );
+  for (const address of [
+    "",
+    "invalid",
+    "a@example.invalid,b@example.invalid",
+  ]) {
+    update.run(address);
+    await assert.rejects(unsubscribe(event), { statusCode: 503 });
+  }
+  assert.equal(messages.length, 0);
+  sql.exec("UPDATE settings SET email_to = ''");
+  update.run(" changed@example.invalid ");
+  await unsubscribe(event);
+  assert.equal(messages[0].get("to"), "changed@example.invalid");
+});
+
 test("Kontakt, tackmejl och avregistrering går bara till testadressen när den är satt", async (t) => {
   const { db, sql, messages } = setup(t);
   assert.equal(fieldsConfig.settings.emailTo.type, "email");
@@ -1541,7 +1575,6 @@ test("Kontakt, tackmejl och avregistrering går bara till testadressen när den 
     ]);
   t.after(() => {
     delete globalThis.readFormData;
-    delete config.unsubscribeTo;
     delete config.devMailTo;
   });
   const event = h3.createEvent({ method: "POST", headers: {} });
@@ -1555,7 +1588,6 @@ test("Kontakt, tackmejl och avregistrering går bara till testadressen när den 
   sql.exec("UPDATE settings SET email_to = ' contact@example.invalid '");
   await contactForm(event);
   config.devMailTo = " dev@example.invalid ";
-  config.unsubscribeTo = "unsubscribe@example.invalid";
   await contactForm(event);
   await unsubscribe(event);
   assert.deepEqual(
@@ -1637,10 +1669,8 @@ test("Kontakt och avregistrering kräver Turnstile för rätt formulär och vär
       headers: { "cf-connecting-ip": "192.0.2.1" },
     }),
   };
-  config.unsubscribeTo = "unsubscribe@example.invalid";
   t.after(() => {
     delete globalThis.readFormData;
-    delete config.unsubscribeTo;
   });
   const mailFetch = globalThis.$fetch;
   const verified = [];
@@ -1708,7 +1738,7 @@ test("Kontakt och avregistrering kräver Turnstile för rätt formulär och vär
   await submit(unsubscribe, "unsubscribe-token");
   assert.equal(messages.length, 3);
   assert.match(messages[0].get("text"), /192\.0\.2\.1/);
-  assert.equal(messages[2].get("to"), config.unsubscribeTo);
+  assert.equal(messages[2].get("to"), "unsubscribe@example.invalid");
   for (const message of messages)
     assert.doesNotMatch(message.get("text"), /-token|server-secret|untrusted/);
 });

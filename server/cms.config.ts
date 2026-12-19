@@ -303,6 +303,12 @@ export const fieldsConfig = {
       required: true,
       hidden: false,
     },
+    unsubscribeTo: {
+      type: "email",
+      label: "Mottagare för avregistreringar",
+      required: true,
+      hidden: false,
+    },
     sortOrder: { type: "integer", label: "", required: true, hidden: true },
     createdAt: { type: "date", label: "", required: true, hidden: true },
     updatedAt: { type: "date", label: "", required: true, hidden: true },

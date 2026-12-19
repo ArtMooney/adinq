@@ -72,11 +72,18 @@ Apply missing migrations `0014_settings.sql`, `0015_settings_admin.sql` and
 Migration 0016 leaves the new recipient blank until configured. When upgrading,
 copy the previous recipient into this field before deploying the new code.
 
+Apply [0018_settings_unsubscribe_to.sql](./migrations/0018_settings_unsubscribe_to.sql)
+once per database before deploying the unsubscribe change. Set **Mottagare för
+avregistreringar** under **Settings → E-post** to the previous
+`NUXT_UNSUBSCRIBE_TO` address. The migration leaves the field blank, and the
+site requires a valid recipient before sending an unsubscribe request.
+
 - `settings.email_from` sends CMS password emails, price picker emails and
   notifications from the contact and unsubscribe forms.
 - `settings.email_to` receives contact messages, booking requests, orders,
   internal copies and advice requests. It also sends contact confirmations
   and receives replies to booking receipts when no ADinQ seller address applies.
+- `settings.unsubscribe_to` receives unsubscribe requests.
 
 ### CMS authentication limits
 

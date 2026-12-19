@@ -1,4 +1,5 @@
 import { useDrizzle } from "~~/server/db/client.ts";
+import { settings } from "~~/server/db/schema.ts";
 import { getEmailSettings } from "../utils/mailgun/email-settings.js";
 import { sendEmail } from "../utils/mailgun/send-email.js";
 import { readMailForm } from "../utils/mailgun/read-mail-form.js";
@@ -8,10 +9,13 @@ export default defineEventHandler(async (event) => {
   const formDataJson = await readMailForm(event, "unsubscribe");
 
   const db = useDrizzle(event.context.cloudflare.env.DB);
-  const { from } = await getEmailSettings(db);
+  const { from, to } = await getEmailSettings(db, {
+    recipient: settings.unsubscribeTo,
+    requireRecipient: true,
+  });
   const toOwner = await sendEmail(
     from,
-    config.unsubscribeTo,
+    to,
     "Kan ni vara snälla och avregistrera mig från maillistan?",
     JSON.stringify(formDataJson, null, 2),
     config,
