@@ -33,7 +33,6 @@ const hooks = registerHooks({
 const config = {
   userName: "mock",
   userPass: "mock",
-  public: { publicSiteUrl: "https://example.invalid" },
   mailgunApiKey: "mock",
   pickerSecret: "test-only-campaign-draft-key-longer-than-32",
 };
@@ -76,7 +75,9 @@ const email = "test@example.invalid";
 const request = { action: "request", email };
 const login = (code) => ({ action: "login", email, code });
 
-function setup(t, env = {}) {
+const previewOrigin = "https://price-picker-adinq.framecore.workers.dev";
+
+function setup(t, env = {}, origin = "https://example.invalid") {
   const db = drizzle(":memory:");
   const sql = db.$client;
   db.batch = (queries) => sql.transaction(() => queries.map((q) => q.all()))();
@@ -204,7 +205,7 @@ function setup(t, env = {}) {
     const event = h3.createEvent(req, res);
     event.context.cloudflare = {
       env: { DB: db, ...env },
-      request: { url: "https://example.invalid/" },
+      request: { url: origin + "/" },
     };
     event.waitUntil = (promise) => (event.delivery = promise);
     const data = await handler(event);
@@ -847,6 +848,31 @@ const contact = {
 };
 const until = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
 
+test("Kampanjlänkar använder lokal adress, egen Worker eller ordinarie sajt", async (t) => {
+  const production = "https://www.adinq.se";
+  for (const [origin, expected] of [
+    ["http://localhost:3000", "http://localhost:3000"],
+    ["http://127.0.0.1:8787", "http://127.0.0.1:8787"],
+    [previewOrigin, previewOrigin],
+    [
+      "https://next-adinq.framecore.workers.dev",
+      "https://next-adinq.framecore.workers.dev",
+    ],
+    [production, production],
+    ["https://adinq.se", production],
+    ["https://other.workers.dev", production],
+    [previewOrigin + ".example.invalid", production],
+  ]) {
+    const { call } = setup(t, {}, origin);
+    const { data } = await call(
+      { ...proposal, action: "share" },
+      { "x-forwarded-host": "other.invalid" },
+      campaign,
+    );
+    assert.ok(data.url.startsWith(expected + "/prisvaljare/#kampanj="), origin);
+  }
+});
+
 test("Delning innehåller endast publika kampanjval. Profilen sparas separat utan godkännande", async (t) => {
   const { call } = setup(t);
   const { data } = await call(
@@ -886,11 +912,15 @@ test("Delning innehåller endast publika kampanjval. Profilen sparas separat uta
 });
 
 test("Offert är knuten till säljare, ursprungsval och slutdatum. Kundvyn saknar interna priser", async (t) => {
-  const { call, code, sql, messages } = setup(t);
+  const { call, code, sql, messages } = setup(t, {}, previewOrigin);
   const { cookie } = await call(login(await code()));
   const body = { ...proposal, action: "offer", company: "Kundföretag", until };
   await assert.rejects(call(body, {}, campaign), { statusCode: 403 });
   const offer = (await call(body, { cookie }, campaign)).data;
+  assert.equal(
+    offer.url,
+    previewOrigin + "/prisvaljare/#offert=" + offer.token,
+  );
   const read = { action: "openOffer", token: offer.token };
   const view = (await call(read, {}, campaign)).data;
   assert.match(view.document, /Kundföretag/);
@@ -1411,7 +1441,7 @@ test("En extra intern kopia kan bara begäras en gång med originalets text och 
   );
 });
 test("Mejlad kampanjlänk skapas av servern och saknar fritext och fakturauppgifter", async (t) => {
-  const { call, messages } = setup(t);
+  const { call, messages } = setup(t, {}, previewOrigin);
   const data = {
     ...proposal,
     action: "emailShare",
@@ -1441,7 +1471,7 @@ test("Mejlad kampanjlänk skapas av servern och saknar fritext och fakturauppgif
     /other\.invalid|Fritext|999999|Test AB|invoice|customer/,
   );
   const url = new URL(text.split("\n").find((x) => x.startsWith("https://")));
-  assert.equal(url.origin, config.public.publicSiteUrl);
+  assert.equal(url.origin, previewOrigin);
   const token = new URLSearchParams(url.hash.slice(1)).get("kampanj");
   const restored = await call({ action: "openShare", token }, {}, campaign);
   assert.deepEqual(restored.data.selection, proposal.selection);

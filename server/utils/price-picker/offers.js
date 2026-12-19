@@ -16,25 +16,26 @@ import {
 import { maxFilmSeconds } from "./pricing.js";
 import { scheduleRows } from "#shared/price-picker/schedule.js";
 import { safeField } from "./communication.js";
+import { siteOrigin } from "#shared/site.js";
 
 function today() {
   return new Date().toLocaleDateString("sv-SE", {
     timeZone: "Europe/Stockholm",
   });
 }
-function url(event, config, fragment) {
-  const request = new URL(event.context.cloudflare.request.url);
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(request.hostname);
-  const origin = local ? request.origin : config.public?.publicSiteUrl;
-  if (!origin || (!local && !/^https:\/\//.test(origin)))
-    throw createError({
-      statusCode: 503,
-      message: "Webbadress för prisväljaren saknas.",
-    });
-  return new URL("/prisvaljare/#" + fragment, origin).href;
+function pickerUrl(event, fragment) {
+  // Only link to our own Worker or localhost, even in emails sent to customers.
+  const { origin, hostname } = new URL(event.context.cloudflare.request.url);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+  const worker =
+    /^https:\/\/(?:[a-z0-9-]+-)?adinq\.framecore\.workers\.dev$/.test(origin);
+  return new URL(
+    "/prisvaljare/#" + fragment,
+    local || worker ? origin : siteOrigin,
+  ).href;
 }
-export function offerUrl(event, config, token) {
-  return url(event, config, "offert=" + token);
+export function offerUrl(event, token) {
+  return pickerUrl(event, "offert=" + token);
 }
 export async function makeShare(event, config, request) {
   if (request.identity.role !== "customer")
@@ -42,7 +43,7 @@ export async function makeShare(event, config, request) {
   const token = await sealPickerData(event, config, "share", {
     campaign: campaign(request.body, request.body.step, false),
   });
-  return { url: url(event, config, "kampanj=" + encodeURIComponent(token)) };
+  return { url: pickerUrl(event, "kampanj=" + encodeURIComponent(token)) };
 }
 export async function openShare(event, db, config, token) {
   const saved = await unsealPickerData(event, config, "share", token);
@@ -138,7 +139,7 @@ export async function createOffer(event, config, request) {
   const { db, body, quote } = request;
   const { ref, until, document, seller } = prepareOffer(request, false);
   const token = crypto.randomUUID() + crypto.randomUUID();
-  const link = offerUrl(event, config, token);
+  const link = offerUrl(event, token);
   const tokenHash = await pickerHash(token);
   const payload = {
     tokenHash,

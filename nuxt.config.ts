@@ -1,8 +1,5 @@
 import tailwindcss from "@tailwindcss/vite";
-
-// Keep the existing Pages project building dist/ during the Worker migration.
-const isPages = process.env.CF_PAGES === "1";
-const branch = process.env.WORKERS_CI_BRANCH || process.env.CF_PAGES_BRANCH;
+import { siteOrigin } from "./shared/site.js";
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -17,16 +14,14 @@ export default defineNuxtConfig({
   },
 
   nitro: {
-    preset: isPages ? "cloudflare_pages" : "cloudflare_module",
-    handlers: isPages
-      ? []
-      : [
-          { middleware: true, handler: "~~/server/handlers/media-origin.js" },
-          { route: "/media/**", handler: "~~/server/handlers/media.js" },
-        ],
+    preset: "cloudflare_module",
+    handlers: [
+      { middleware: true, handler: "~~/server/handlers/media-origin.js" },
+      { route: "/media/**", handler: "~~/server/handlers/media.js" },
+    ],
     cloudflare: {
-      deployConfig: !isPages,
-      nodeCompat: !isPages,
+      deployConfig: true,
+      nodeCompat: true,
     },
     prerender: {
       crawlLinks: false,
@@ -49,8 +44,7 @@ export default defineNuxtConfig({
     public: {
       userName: process.env.NUXT_PUBLIC_USERNAME,
       userPass: process.env.NUXT_PUBLIC_USERPASS,
-      imageBaseUrl: process.env.NUXT_PUBLIC_IMAGE_BASE_URL || "",
-      publicSiteUrl: process.env.NUXT_PUBLIC_SITE_URL,
+      imageBaseUrl: "/media",
     },
   },
 
@@ -89,8 +83,13 @@ export default defineNuxtConfig({
   },
 
   site: {
-    indexable: branch === "main",
-    url: process.env.NUXT_PUBLIC_SITE_URL || process.env.CF_PAGES_URL,
+    indexable: process.env.WORKERS_CI_BRANCH === "main",
+    url: siteOrigin,
+  },
+
+  // Nuxt Site Config also reads legacy environment values at request time.
+  routeRules: {
+    "/**": { site: { url: siteOrigin } },
   },
 
   sitemap: {

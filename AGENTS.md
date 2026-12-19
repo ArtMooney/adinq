@@ -3,7 +3,7 @@
 ## Project Overview
 
 **ADinQ** is the website of a Swedish DOOH (Digital Out of Home) agency, built with **Nuxt 4** and deployed on
-**Cloudflare Pages** with **D1** (SQLite) as the database and **R2** for file storage. The site is in Swedish
+**Cloudflare Workers** with **D1** (SQLite) as the database and **R2** for file storage. The site is in Swedish
 (`sv-SE`).
 
 ---
@@ -18,8 +18,8 @@
 | CMS          | **framecore-cms 0.3.6** (shared Nuxt module)     |
 | Database     | **Cloudflare D1** (SQLite) via **Drizzle ORM**   |
 | File storage | **Cloudflare R2**                                |
-| Deploy       | **Cloudflare Pages** (`cloudflare_pages` preset) |
-| Images       | **@nuxt/image** with the `weserv` provider       |
+| Deploy       | **Cloudflare Workers** (`cloudflare_module` preset) |
+| Images       | **@nuxt/image** via `/media/` and Weserv         |
 | Maps         | **Leaflet** via `@nuxtjs/leaflet`                |
 | Icons        | **unplugin-icons** with `@iconify/json`          |
 | Formatting   | **Prettier** with `prettier-plugin-tailwindcss`  |
@@ -45,7 +45,7 @@
 
 ```bash
 npm run dev              # Start the Nuxt dev server (with Cloudflare bindings)
-npm run build            # Build for production (Cloudflare Pages)
+npm run build            # Build for production (Cloudflare Workers)
 npm run preview          # Preview the production build
 npm run generate         # Generate a static site
 npm run postinstall      # Runs nuxt prepare (executed automatically after npm install)
@@ -138,7 +138,7 @@ adinq/
 ├── nuxt.config.ts                # Nuxt configuration
 ├── drizzle.config.ts             # Drizzle Kit configuration
 ├── tailwind.config.js            # Tailwind configuration (base styles, plugins)
-├── wrangler.toml                 # Cloudflare Workers/Pages configuration
+├── wrangler.toml                 # Cloudflare Workers configuration
 └── .prettierrc                   # Prettier config (tailwindcss-plugin)
 ```
 
@@ -213,6 +213,9 @@ labels and static content per page/component. The shared `framecore-cms` module 
 - Schema.org JSON-LD in `app.vue` (includes both office locations: Borås and Eskilstuna)
 - Robots: blocks indexing on non-main branches
 - Sitemap via `@nuxtjs/sitemap`
+- SEO and sitemap use the production URL in `shared/site.js`. Campaign and offer
+  links preserve the local or ADinQ Worker origin for testing.
+- The Worker serves media through `/media/` using the `FILES` binding.
 
 ---
 
@@ -239,8 +242,6 @@ fallback reply address for booking receipts.
 ### Public (exposed to the client)
 - `NUXT_PUBLIC_USERNAME` — Public Basic Auth username
 - `NUXT_PUBLIC_USERPASS` — Public Basic Auth password
-- `NUXT_PUBLIC_IMAGE_BASE_URL` — Base URL for images (R2/weserv)
-- `NUXT_PUBLIC_SITE_URL` — Public URL of the site
 
 ### Drizzle/Cloudflare (used in drizzle.config.ts)
 - `NUXT_CLOUDFLARE_ACCOUNT_ID`

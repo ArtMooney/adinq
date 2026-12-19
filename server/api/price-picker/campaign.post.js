@@ -176,7 +176,7 @@ export default defineEventHandler(async (event) => {
       "ADinQ · Offert " + offer.offerRef,
       offer.view.document +
         "\n\nÖppna offerten\n" +
-        offerUrl(event, config, body.token),
+        offerUrl(event, body.token),
     );
     return { ok: true };
   }

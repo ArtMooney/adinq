@@ -1,5 +1,6 @@
 <script setup>
 import { useStaticContentStore } from "~/stores/static-content.js";
+import { siteOrigin } from "#shared/site.js";
 
 const config = useRuntimeConfig();
 const imageBaseUrl = config.public.imageBaseUrl;
@@ -14,11 +15,11 @@ useHead({
       children: JSON.stringify({
         "@context": "https://schema.org",
         "@type": ["AdvertisingAgency", "LocalBusiness"],
-        "@id": "https://www.adinq.se/#organization",
+        "@id": `${siteOrigin}/#organization`,
         name: "ADinQ AB",
         legalName: "ADinQ AB",
         alternateName: "ADinQ",
-        url: "https://www.adinq.se",
+        url: siteOrigin,
         logo: {
           "@type": "ImageObject",
           url: `${imageBaseUrl}/adinq_vit.svg`,

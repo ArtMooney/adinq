@@ -14,8 +14,8 @@ Use the repository root (`/`) and `NODE_VERSION=24` in both Workers Builds tabs.
 
 Nitro writes `.wrangler/deploy/config.json` pointing to `.output/server/wrangler.json`.
 Run `npx wrangler deploy --dry-run` from the root after building to verify the
-bundle locally. The existing Pages project still builds `dist/` when `CF_PAGES=1`.
-Only builds from `main` allow indexing.
+bundle locally. This branch builds only for Workers. Only builds from `main`
+allow indexing. SEO and the sitemap use the production URL in `shared/site.js`.
 
 Workers serve media under `/media/` on the current hostname through the
 `FILES` binding. Weserv fetches original images from this public route.
@@ -29,12 +29,11 @@ images directly because Weserv cannot reach localhost. Wrangler's `FILES`
 binding uses `remote = true`, so local development needs Cloudflare access
 and local CMS uploads and deletions affect the shared bucket.
 
-Only Pages needs `NUXT_PUBLIC_IMAGE_BASE_URL`. Keep the public R2 URL
-enabled while Pages serves the live site and check any remaining direct
-links before disabling public access.
+Workers can read a private bucket. Keep the public R2 URL enabled while the
+old Pages deployment serves the live site. Check for any remaining direct
+links before disabling public access to R2.
 
-Set `NUXT_PUBLIC_SITE_URL`, `NUXT_USERNAME`,
-`NUXT_USERPASS` and the matching `NUXT_PUBLIC_USERNAME` and
+Set `NUXT_USERNAME`, `NUXT_USERPASS` and the matching `NUXT_PUBLIC_USERNAME` and
 `NUXT_PUBLIC_USERPASS` at build time in both tabs. The Basic Auth pair is
 public in the browser. Use separate Worker runtime secrets for mail, CMS
 sessions and the price picker in production and Previews Base (see below).
@@ -334,7 +333,9 @@ The customer URL uses a random reference in the fragment. D1 stores a hash
 and a sealed offer. Anyone with the link can see the customer-facing document,
 including the supplied contact name, company and offered total. Keep these
 links private. Expired entries are removed on subsequent offer creation.
-Set `NUXT_PUBLIC_SITE_URL` to the intended HTTPS site.
+Campaign and offer links keep the current origin on localhost and on the
+ADinQ Worker, including `<branch>-adinq.framecore.workers.dev` previews.
+Other hosts use the production URL in `shared/site.js`.
 Admins can save and reuse their last 20 prices
 per quote-only screen. Customer offers itemize airtime by medium and include
 unit prices and a full-year comparison when applicable. The internal print
