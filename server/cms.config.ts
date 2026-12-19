@@ -36,6 +36,7 @@ export const cmsTables = [
     id: "price_picker_settings",
     name: "Prisväljaren – inställningar",
     viewMode: "list",
+    singleRow: true,
     backupRef: null,
   },
   {
@@ -91,7 +92,7 @@ export const fieldsConfig = {
     ...pickerFields,
     title: {
       type: "text",
-      label: "Namn (översta raden används)",
+      label: "Namn",
       required: true,
       hidden: false,
     },

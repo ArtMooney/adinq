@@ -246,6 +246,12 @@ test("CMS kan använda inloggningsräknarna utan att exponera dem i admin", (t) 
   );
 });
 
+test("Prisväljarens inställningar har en enda redigerbar post i CMS", () => {
+  const table = cmsTables.find(({ id }) => id === "price_picker_settings");
+  assert.equal(table.viewMode, "list");
+  assert.equal(table.singleRow, true);
+});
+
 test("CMS-valen matchar databasens standardvärden och bara översta raden styr bokningsläget", async (t) => {
   const { call, sql } = setup(t);
   const { bookingMode, partnerEmail } = fieldsConfig.price_picker_settings;

@@ -269,7 +269,7 @@ each screen separately.
 
 Use the following sections in the ADinQ CMS. The labels match the Swedish interface.
 
-- **Prisväljaren – inställningar** — The first row controls available media,
+- **Prisväljaren – inställningar** — Edit the single record to set available media,
   the initial view, cover images, discount limits and price tier rules for
   locations that pay commission. Leave discount fields blank to use the Excel
   values. Remove an uploaded cover image to restore the site's default.
