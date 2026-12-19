@@ -2,6 +2,17 @@ name = "adinq"
 compatibility_date = "2025-10-16"
 keep_vars = true
 
+# High ceiling for bursts of API traffic. Keep previews on a separate counter.
+[[ratelimits]]
+name = "API_RATE_LIMITER"
+namespace_id = "7426101"
+simple = { limit = 600, period = 60 }
+
+[[previews.ratelimits]]
+name = "API_RATE_LIMITER"
+namespace_id = "7426102"
+simple = { limit = 600, period = 60 }
+
 [[d1_databases]]
 binding = "DB"
 database_name = "adinq"

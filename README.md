@@ -43,6 +43,14 @@ in [wrangler.toml](./wrangler.toml). Preview edits, uploads and deletions
 affect the live site. Set `NUXT_DEV_MAIL_TO` to a private test inbox for
 previews before enabling mail. This redirects mail only.
 
+### API traffic
+
+The Worker allows roughly 600 requests per minute per IP and endpoint under
+`/api/` and `/cms/`. Cloudflare counts each location separately. The production
+and preview bindings in `wrangler.toml` use separate counters. Requests over
+the limit receive HTTP 429 with `Retry-After: 60`. The price picker's stricter
+limits on submissions and login attempts still apply.
+
 ## CMS
 
 The site imports [framecore-cms](https://github.com/ArtMooney/framecore-cms),
