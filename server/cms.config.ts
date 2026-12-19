@@ -33,14 +33,137 @@ export const cmsTables = [
     backupRef: null,
   },
   {
+    id: "price_picker_settings",
+    name: "Prisväljaren – inställningar",
+    viewMode: "list",
+    backupRef: null,
+  },
+  {
+    id: "price_picker_images",
+    name: "Prisväljaren – platsbilder",
+    viewMode: "list",
+    backupRef: null,
+  },
+  {
+    id: "price_picker_staff",
+    name: "Prisväljaren – behörigheter",
+    viewMode: "list",
+    backupRef: null,
+  },
+  {
     id: "static_content",
     name: "Static Content",
     viewMode: "list",
     backupRef: null,
   },
+  {
+    id: "settings",
+    name: "Settings",
+    viewMode: "list",
+    singleRow: true,
+    backupRef: null,
+  },
 ];
 
+const pickerFields = {
+  id: { type: "integer", label: "", required: true, hidden: true },
+  sortOrder: { type: "integer", label: "", required: true, hidden: true },
+  createdAt: { type: "date", label: "", required: true, hidden: true },
+  updatedAt: { type: "date", label: "", required: true, hidden: true },
+};
+
+function pickerSelect(label: string, values: string[]) {
+  return {
+    type: "select",
+    label,
+    select_options: values.map((value) => ({ value })),
+    required: true,
+    hidden: false,
+  };
+}
+
+function pickerImage(label: string) {
+  return { type: "fileImg", label, required: false, hidden: false };
+}
+
 export const fieldsConfig = {
+  price_picker_settings: {
+    ...pickerFields,
+    title: {
+      type: "text",
+      label: "Namn (översta raden används)",
+      required: true,
+      hidden: false,
+    },
+    channels: pickerSelect("Tillgängliga medier", [
+      "Båda",
+      "Butiks-TV",
+      "Storbild",
+      "Stängd",
+    ]),
+    defaultFlow: pickerSelect("Startvy", [
+      "Välj medium",
+      "Butiks-TV",
+      "Storbild",
+    ]),
+    maxDiscount: {
+      type: "number",
+      label: "Max säljrabatt i % (tomt = Excel)",
+      required: false,
+      hidden: false,
+    },
+    maxCommissionDiscount: {
+      type: "number",
+      label: "Max säljrabatt vid provision i % (tomt = Excel)",
+      required: false,
+      hidden: false,
+    },
+    commissionTier: pickerSelect("Byte av prisnivå vid provision", [
+      "Excel",
+      "Tillåt",
+      "Varna",
+      "Neka",
+    ]),
+    butikstvImage: pickerImage("Startbild för Butiks-TV (tomt = standardbild)"),
+    storbildImage: pickerImage("Startbild för Storbild (tomt = standardbild)"),
+    bookingMode: pickerSelect("Bokningsläge", [
+      "Icke bindande förfrågan",
+      "Bindande beställning",
+    ]),
+    partnerEmail: {
+      type: "email",
+      label: "E-post för förfrågningar till Power Pictures (tomt = avstängt)",
+      required: false,
+      hidden: false,
+    },
+  },
+  price_picker_images: {
+    ...pickerFields,
+    title: { type: "text", label: "Platsnamn", required: true, hidden: false },
+    marketplaceId: {
+      type: "text",
+      label: "Platsens MP_ID i Excel",
+      required: true,
+      hidden: false,
+    },
+    photo: pickerImage("Platsbild för Storbild"),
+  },
+  price_picker_staff: {
+    ...pickerFields,
+    title: { type: "text", label: "Namn", required: true, hidden: false },
+    email: {
+      type: "email",
+      label: "E-post för inloggning",
+      required: true,
+      hidden: false,
+    },
+    phone: { type: "text", label: "Telefon", required: false, hidden: false },
+    role: pickerSelect("Behörighet i prisväljaren", [
+      "Säljare",
+      "Administratör",
+      "Inaktiv",
+    ]),
+  },
   mediaproduktioner: {
     id: { type: "integer", label: "", required: true, hidden: true },
     title: { type: "text", label: "Titel", required: true, hidden: false },
@@ -160,6 +283,26 @@ export const fieldsConfig = {
     rad7: { type: "textarea", label: "Rad 7", required: false, hidden: false },
     rad8: { type: "textarea", label: "Rad 8", required: false, hidden: false },
     rad9: { type: "textarea", label: "Rad 9", required: false, hidden: false },
+    sortOrder: { type: "integer", label: "", required: true, hidden: true },
+    createdAt: { type: "date", label: "", required: true, hidden: true },
+    updatedAt: { type: "date", label: "", required: true, hidden: true },
+  },
+
+  settings: {
+    id: { type: "integer", label: "", required: true, hidden: true },
+    title: { type: "text", label: "", required: true, hidden: true },
+    emailFrom: {
+      type: "text",
+      label: "Avsändare för e-post",
+      required: true,
+      hidden: false,
+    },
+    emailTo: {
+      type: "email",
+      label: "Mottagare för kontaktformulär, bokningar och rådgivning",
+      required: true,
+      hidden: false,
+    },
     sortOrder: { type: "integer", label: "", required: true, hidden: true },
     createdAt: { type: "date", label: "", required: true, hidden: true },
     updatedAt: { type: "date", label: "", required: true, hidden: true },

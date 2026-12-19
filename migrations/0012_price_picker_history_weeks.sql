@@ -1,0 +1,1 @@
+ALTER TABLE `price_picker_sign_history` ADD `weeks` real;

@@ -1,4 +1,11 @@
-export async function sendEmail(from, to, subject, message, apiKey) {
+import { getDevMailTo } from "./email-settings.js";
+
+export async function sendEmail(from, to, subject, message, config, replyTo) {
+  const inbox = getDevMailTo(config);
+  if (inbox) {
+    to = inbox;
+    replyTo = inbox;
+  }
   const url = `https://api.eu.mailgun.net/v3/mg.framecore.se/messages`;
 
   try {
@@ -9,10 +16,11 @@ export async function sendEmail(from, to, subject, message, apiKey) {
         to: to,
         subject: subject,
         text: message,
+        ...(replyTo ? { "h:Reply-To": replyTo } : {}),
       }),
       headers: {
         Accept: "*/*",
-        Authorization: "Basic " + btoa("api" + ":" + apiKey),
+        Authorization: "Basic " + btoa("api:" + config.mailgunApiKey),
       },
 
       retry: 3,

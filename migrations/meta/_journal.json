@@ -43,6 +43,83 @@
       "when": 1772807229637,
       "tag": "0005_yellow_bromley",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797085270949,
+      "tag": "0006_price_picker",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797090202976,
+      "tag": "0007_price_picker_images",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797369577780,
+      "tag": "0008_price_picker_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797370968678,
+      "tag": "0009_remove_price_picker_snapshots",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797503370159,
+      "tag": "0010_price_picker_offers",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797515391619,
+      "tag": "0011_price_picker_booking_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797516724984,
+      "tag": "0012_price_picker_history_weeks",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1797531029557,
+      "tag": "0013_price_picker_staff_phone",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1797583828927,
+      "tag": "0014_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1797585088706,
+      "tag": "0015_settings_admin",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1797588082578,
+      "tag": "0016_settings_email_to",
+      "breakpoints": true
     }
   ]
 }

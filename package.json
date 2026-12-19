@@ -2,6 +2,9 @@
   "name": "adinq",
   "private": true,
   "type": "module",
+  "imports": {
+    "#shared/*": "./shared/*"
+  },
   "scripts": {
     "build": "nuxt build",
     "dev": "nuxt dev",
@@ -34,7 +37,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@vue/devtools-api": "^8.2.1",
     "drizzle-orm": "^0.45.4",
-    "framecore-cms": "github:ArtMooney/framecore-cms#0.3.3",
+    "framecore-cms": "github:ArtMooney/framecore-cms#0.3.6",
     "leaflet-gesture-handling": "^1.2.2",
     "nuxt": "^4.7.1",
     "pinia": "^4.1.0",
