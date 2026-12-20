@@ -303,6 +303,50 @@ test("Prisväljarens inställningar har en enda redigerbar post i CMS", () => {
   assert.equal(table.singleRow, true);
 });
 
+test("CMS visar tidigare Excel-val som Standard och följer de sparade rabattreglerna", async (t) => {
+  const { db, sql, call, code } = setup(t);
+  const { commissionTier, maxDiscount, maxCommissionDiscount } =
+    fieldsConfig.price_picker_settings;
+  const settings = schema.price_picker_settings;
+  const options = commissionTier.select_options.map(({ value }) => value);
+  assert.deepEqual(options, ["Standard", "Tillåt", "Varna", "Neka"]);
+  for (const field of [maxDiscount, maxCommissionDiscount])
+    assert.match(field.label, /tomt = Standard/);
+
+  const rules = {
+    maxSellerDiscountPct: 15,
+    maxSellerProvDiscountPct: 8,
+    allowSellerProvTierOverride: "warn",
+  };
+  sql
+    .prepare("UPDATE price_picker_rules SET value = ? WHERE key = 'rules'")
+    .run(JSON.stringify(rules));
+  sql.exec("UPDATE price_picker_settings SET commission_tier = 'Excel'");
+  assert.equal(
+    (await db.select().from(settings).get()).commissionTier,
+    "Standard",
+  );
+  const { cookie } = await call(login(await code()));
+  const currentRules = async () => (await call(null, { cookie })).data.rules;
+  assert.deepEqual(await currentRules(), rules);
+  for (const [value, policy] of [
+    ["Tillåt", "allow"],
+    ["Varna", "warn"],
+    ["Neka", "deny"],
+    ["Standard", "warn"],
+  ]) {
+    const [saved] = await db
+      .update(settings)
+      .set({ commissionTier: value })
+      .returning();
+    assert.equal(saved.commissionTier, value);
+    assert.deepEqual(await currentRules(), {
+      ...rules,
+      allowSellerProvTierOverride: policy,
+    });
+  }
+});
+
 test("CMS-valen matchar databasens standardvärden och bara översta raden styr bokningsläget", async (t) => {
   const { call, sql } = setup(t);
   const { bookingMode, partnerEmail } = fieldsConfig.price_picker_settings;

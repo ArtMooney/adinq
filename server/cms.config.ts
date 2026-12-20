@@ -109,18 +109,18 @@ export const fieldsConfig = {
     ]),
     maxDiscount: {
       type: "number",
-      label: "Max säljrabatt i % (tomt = Excel)",
+      label: "Max säljrabatt i % (tomt = Standard)",
       required: false,
       hidden: false,
     },
     maxCommissionDiscount: {
       type: "number",
-      label: "Max säljrabatt vid provision i % (tomt = Excel)",
+      label: "Max säljrabatt vid provision i % (tomt = Standard)",
       required: false,
       hidden: false,
     },
     commissionTier: pickerSelect("Byte av prisnivå vid provision", [
-      "Excel",
+      "Standard",
       "Tillåt",
       "Varna",
       "Neka",
@@ -143,7 +143,7 @@ export const fieldsConfig = {
     title: { type: "text", label: "Platsnamn", required: true, hidden: false },
     marketplaceId: {
       type: "text",
-      label: "Platsens MP_ID i Excel",
+      label: "Platsens MP_ID i marknadsplatslistan",
       required: true,
       hidden: false,
     },

@@ -293,8 +293,9 @@ Use the following sections in the ADinQ CMS. The labels match the Swedish interf
 
 - **Prisväljaren – inställningar** — Edit the single record to set available media,
   the initial view, cover images, discount limits and price tier rules for
-  locations that pay commission. Leave discount fields blank to use the Excel
-  values. Remove an uploaded cover image to restore the site's default.
+  locations that pay commission. **Standard** uses the price tier rule stored
+  in the database. Blank discount fields use the stored discount limits.
+  Remove an uploaded cover image to restore the site's default.
   The same row controls the booking mode and Power Pictures recipient.
   Changes affect both preview and production when they share D1.
 - **Prisväljaren – platsbilder** — Add, replace or remove images for large

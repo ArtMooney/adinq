@@ -1,5 +1,6 @@
 import {
   check,
+  customType,
   index,
   sqliteTable,
   integer,
@@ -229,13 +230,19 @@ export const price_picker_staff = sqliteTable("price_picker_staff", {
   role: text("role").notNull(),
 });
 
+// The CMS uses the stored value as its option label. Keep older settings selected.
+const commissionTierText = customType<{ data: string; driverData: string }>({
+  dataType: () => "text",
+  fromDriver: (value) => (value === "Excel" ? "Standard" : value),
+});
+
 export const price_picker_settings = sqliteTable("price_picker_settings", {
   ...pickerFields(),
   channels: text("channels").notNull(),
   defaultFlow: text("default_flow").notNull(),
   maxDiscount: integer("max_discount"),
   maxCommissionDiscount: integer("max_commission_discount"),
-  commissionTier: text("commission_tier"),
+  commissionTier: commissionTierText("commission_tier"),
   butikstvImage: text("butikstv_image"),
   storbildImage: text("storbild_image"),
   bookingMode: text("booking_mode")
