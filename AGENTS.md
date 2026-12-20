@@ -15,7 +15,7 @@
 | Framework    | **Nuxt 4** (Vue 3, Nitro)                        |
 | Styling      | **Tailwind CSS v4** (via `@tailwindcss/vite`)    |
 | State        | **Pinia**                                       |
-| CMS          | **framecore-cms 0.5.0** (shared Nuxt module)     |
+| CMS          | **framecore-cms 0.6.0** (shared Nuxt module)     |
 | Database     | **Cloudflare D1** (SQLite) via **Drizzle ORM**   |
 | File storage | **Cloudflare R2**                                |
 | Deploy       | **Cloudflare Workers** (`cloudflare_module` preset) |
@@ -234,13 +234,16 @@ Unsubscribe requests go to `settings.unsubscribe_to` on the same row.
 ### Private (server-only)
 - `NUXT_MAILGUN_API_KEY` — Mailgun API key
 - `NUXT_DEV_MAIL_TO` — Private test inbox for all site and CMS mail and replies. Leave unset in production.
-- `NUXT_CMS_MAILGUN_DOMAIN` — CMS password email domain (defaults to `mg.framecore.se`)
-- `NUXT_CMS_MAILGUN_BASE_URL` — Optional CMS Mailgun endpoint (defaults to `https://api.eu.mailgun.net`)
+- `NUXT_MAILGUN_DOMAIN` — Mailgun sending domain (defaults to `mg.framecore.se`)
+- `NUXT_MAILGUN_BASE_URL` — Optional Mailgun endpoint (defaults to `https://api.eu.mailgun.net`)
 - `NUXT_CMS_SESSION_PASSWORD` — Random secret of at least 32 characters; required locally and in Cloudflare production/preview
-- `NUXT_PICKER_TURNSTILE_SECRET` — Server verification for contact, unsubscribe and the price picker
+- `NUXT_TURNSTILE_SECRET` — Server verification for contact, unsubscribe and the price picker
 
 ### Public (exposed to the client)
-- `NUXT_PICKER_TURNSTILE_SITE` — Shared widget sitekey, exposed as `public.turnstileSite`
+- `NUXT_TURNSTILE_SITE` — Shared widget sitekey, exposed as `public.turnstileSite`
+
+The Worker uses only the shared Mailgun and Turnstile names. Keep the old
+variables in Pages while it serves the previous deployment.
 
 ### Drizzle/Cloudflare (used in drizzle.config.ts)
 - `NUXT_CLOUDFLARE_ACCOUNT_ID`

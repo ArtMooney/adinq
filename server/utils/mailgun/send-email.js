@@ -6,7 +6,9 @@ export async function sendEmail(from, to, subject, message, config, replyTo) {
     to = inbox;
     replyTo = inbox;
   }
-  const url = `https://api.eu.mailgun.net/v3/mg.framecore.se/messages`;
+  const domain = config.mailgunDomain;
+  const baseUrl = config.mailgunBaseUrl.replace(/\/+$/, "");
+  const url = `${baseUrl}/v3/${encodeURIComponent(domain)}/messages`;
 
   try {
     return await $fetch(url, {

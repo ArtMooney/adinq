@@ -34,22 +34,19 @@ export function safeField(value, max = 100, required = false) {
   return value.trim();
 }
 export async function deliveryConfig(db, config, options) {
-  return {
-    ...(await getEmailSettings(db, options)),
-    mailgunApiKey: config.mailgunApiKey,
-    // Validate before reserving a request or consuming a one-time copy.
-    devMailTo: getDevMailTo(config),
-  };
+  // Validate before reserving a request or consuming a one-time copy.
+  getDevMailTo(config);
+  return { ...(await getEmailSettings(db, options)), config };
 }
 
 export async function deliver(mail, to, subject, text, replyTo) {
-  if (!mail.mailgunApiKey || !to) return false;
+  if (!mail.config.mailgunApiKey || !to) return false;
   return sendEmail(
     mail.from,
     to,
     subject,
     text,
-    mail,
+    mail.config,
     validAddress(replyTo) ? replyTo : undefined,
   )
     .then((response) => Boolean(response?.id))

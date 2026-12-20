@@ -30,13 +30,14 @@ export default defineNuxtConfig({
   },
 
   runtimeConfig: {
-    mailgunApiKey: process.env.NUXT_MAILGUN_API_KEY,
+    mailgunApiKey: "",
+    mailgunDomain: "mg.framecore.se",
+    mailgunBaseUrl: "https://api.eu.mailgun.net",
     devMailTo: "",
-    cmsMailgunDomain: process.env.NUXT_CMS_MAILGUN_DOMAIN || "mg.framecore.se",
     cmsSessionPassword: "",
     pickerSecret: "",
-    pickerTurnstileSecret: "",
-    pickerTurnstileSite: "",
+    turnstileSecret: "",
+    turnstileSite: "",
 
     public: {
       imageBaseUrl: "/media",

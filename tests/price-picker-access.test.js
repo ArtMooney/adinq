@@ -32,6 +32,8 @@ const hooks = registerHooks({
 });
 const config = {
   mailgunApiKey: "mock",
+  mailgunDomain: "mail.example.invalid",
+  mailgunBaseUrl: "https://mail.example.invalid/",
   pickerSecret: "test-only-campaign-draft-key-longer-than-32",
 };
 for (const name of [
@@ -1658,6 +1660,19 @@ test("Rådgivning kan begäras före första platsvalet", async (t) => {
   assert.equal(messages[0].get("from"), "Sender <sender@example.invalid>");
   assert.match(messages[0].get("text"), /Kan jag välja andra datum/);
 });
+test("Inloggningskoder skickas via den gemensamma Mailgun-konfigurationen", async (t) => {
+  const { call } = setup(t);
+  const urls = [];
+  globalThis.$fetch = async (url) => {
+    urls.push(url);
+    return { id: "mock" };
+  };
+  await call(request);
+  assert.deepEqual(urls, [
+    "https://mail.example.invalid/v3/mail.example.invalid/messages",
+  ]);
+});
+
 test("Kontakt och avregistrering kräver Turnstile för rätt formulär och värd", async (t) => {
   const { db, messages } = setup(t);
   const event = h3.createEvent({
@@ -1666,8 +1681,8 @@ test("Kontakt och avregistrering kräver Turnstile för rätt formulär och vär
   });
   const env = {
     DB: db,
-    NUXT_PICKER_TURNSTILE_SITE: "site",
-    NUXT_PICKER_TURNSTILE_SECRET: "server-secret",
+    NUXT_TURNSTILE_SITE: "site",
+    NUXT_TURNSTILE_SECRET: "server-secret",
   };
   event.context.cloudflare = {
     env,
@@ -1733,13 +1748,13 @@ test("Kontakt och avregistrering kräver Turnstile för rätt formulär och vär
   await assert.rejects(submit(unsubscribe, "contact-token"), {
     statusCode: 400,
   });
-  env.NUXT_PICKER_TURNSTILE_SITE = "";
+  env.NUXT_TURNSTILE_SITE = "";
   await assert.rejects(submit(unsubscribe, "unsubscribe-token"), {
     statusCode: 503,
   });
   assert.equal(messages.length, 0);
 
-  env.NUXT_PICKER_TURNSTILE_SITE = "site";
+  env.NUXT_TURNSTILE_SITE = "site";
   await submit(contactForm, "contact-token");
   await submit(unsubscribe, "unsubscribe-token");
   assert.equal(messages.length, 3);
@@ -1750,11 +1765,11 @@ test("Kontakt och avregistrering kräver Turnstile för rätt formulär och vär
 });
 
 function enableTurnstile(t) {
-  config.pickerTurnstileSecret = "mock-server-secret";
-  config.pickerTurnstileSite = "mock-site";
+  config.turnstileSecret = "mock-server-secret";
+  config.turnstileSite = "mock-site";
   t.after(() => {
-    delete config.pickerTurnstileSecret;
-    delete config.pickerTurnstileSite;
+    delete config.turnstileSecret;
+    delete config.turnstileSite;
   });
   const original = globalThis.$fetch;
   globalThis.$fetch = async (url, args) => {
@@ -1822,7 +1837,7 @@ test("Turnstile visar bara webbplatsnyckeln och stoppar ofullständig konfigurat
   const { data } = await call();
   assert.equal(data.turnstileSite, "mock-site");
   assert.doesNotMatch(JSON.stringify(data), /mock-server-secret/);
-  config.pickerTurnstileSecret = "";
+  config.turnstileSecret = "";
   await assert.rejects(call({ ...proposal, contact }, {}, booking), {
     statusCode: 503,
   });

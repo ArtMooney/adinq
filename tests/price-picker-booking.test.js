@@ -40,6 +40,8 @@ function setup(t) {
     identity: { role: "customer" },
     config: {
       mailgunApiKey: "mock",
+      mailgunDomain: "mg.example.invalid",
+      mailgunBaseUrl: "https://api.example.invalid/",
       pickerSecret: "test-only-booking-key-longer-than-32",
     },
     contact: {
@@ -70,6 +72,18 @@ function setup(t) {
   };
   return { request, messages };
 }
+
+test("Bokning och kvitto använder de gemensamma Mailgun-inställningarna", async (t) => {
+  const { request } = setup(t);
+  const urls = [];
+  globalThis.$fetch = async (url) => {
+    urls.push(url);
+    return { id: "mock" };
+  };
+  await sendBooking(request);
+  const expected = "https://api.example.invalid/v3/mg.example.invalid/messages";
+  assert.deepEqual(urls, [expected, expected]);
+});
 
 test("Kontaktuppgifter, medgivande och mottagare valideras före utskick", async (t) => {
   const { request, messages } = setup(t);

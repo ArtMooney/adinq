@@ -53,7 +53,7 @@ limits on submissions and login attempts still apply.
 ## CMS
 
 The site imports [framecore-cms](https://github.com/ArtMooney/framecore-cms),
-pinned to `0.5.0` in `package.json` and `package-lock.json`. The module provides
+pinned to `0.6.0` in `package.json` and `package-lock.json`. The module provides
 `/admin`, `/cms/*` and CMS styles. Keep site-specific tables, fields and content
 templates in `server/cms.config.ts`. The schema and migrations stay in this repo.
 
@@ -87,7 +87,7 @@ site requires a valid recipient before sending an unsubscribe request.
 
 ### CMS authentication limits
 
-Before deploying 0.5.0, apply [0017_cms_auth_attempts.sql](./migrations/0017_cms_auth_attempts.sql)
+Before deploying 0.5.0 or later, apply [0017_cms_auth_attempts.sql](./migrations/0017_cms_auth_attempts.sql)
 once per database where the table is missing. For local development, run
 `npx wrangler d1 execute adinq --local --file=migrations/0017_cms_auth_attempts.sql`.
 Preview and production share the same remote database and CMS counters.
@@ -110,17 +110,19 @@ recipients. Leave the variable unset in production.
 Restart Nuxt after changing the test address. The installed CMS package
 uses the same setting as the site.
 
-### CMS delivery and development
+### Mailgun and CMS development
 
-The CMS sending domain
-defaults to `mg.framecore.se`. Use `NUXT_CMS_MAILGUN_DOMAIN` to change the domain
-and `NUXT_CMS_MAILGUN_BASE_URL` to change the API endpoint (default `https://api.eu.mailgun.net`).
+Set `NUXT_MAILGUN_API_KEY` on the server. All site emails use
+`NUXT_MAILGUN_DOMAIN` (default `mg.framecore.se`) and `NUXT_MAILGUN_BASE_URL`
+(default `https://api.eu.mailgun.net`). CMS password emails use these settings
+from `framecore-cms` 0.6.0 onward. Set the new names in Workers before deploying.
+Keep the previous variables in Pages while it still serves the old site.
+
 Cloudflare must provide the existing `DB` (D1) and `FILES` (R2) bindings.
 
-For local CMS development, run `npm install ../framecore-cms` with the repositories
-side by side, then restart the dev server. Before committing or deploying, restore
-the released dependency with `npm install "github:ArtMooney/framecore-cms#0.5.0"`
-and commit both package files.
+For local CMS development, run `npm install --no-save ../framecore-cms` with the
+repositories side by side, then restart the dev server. Run `npm ci` to restore
+the published version from the lockfile before verifying a release build.
 
 ## Price picker
 
@@ -409,10 +411,10 @@ The contact form, unsubscribe form and price picker reuse one widget. Select
 The shared component uses `appearance: "always"` so visitors can see the
 verification status without having to interact with the widget.
 
-Keep the existing Worker bindings. `NUXT_PICKER_TURNSTILE_SITE` is the public
-sitekey and `NUXT_PICKER_TURNSTILE_SECRET` is server-only. Configure both in
-production. Leaving both unset disables verification for local development.
-Setting just one blocks protected submissions.
+`NUXT_TURNSTILE_SITE` is the public sitekey and `NUXT_TURNSTILE_SECRET`
+is server-only. Set both together in production and preview before deploying.
+The Worker ignores the old picker-specific names. Setting just one key blocks
+protected submissions. Leaving both empty disables verification for local development.
 
 The server checks the hostname and the expected action before sending mail.
 Contact uses `contact`, unsubscribe uses `unsubscribe`, and booking, advice

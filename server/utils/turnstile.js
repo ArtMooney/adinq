@@ -1,12 +1,11 @@
 import { createError } from "h3";
 
-// Reuse the existing Worker bindings for all public forms.
 export function turnstileConfig(event) {
   const config = useRuntimeConfig(event);
   const env = event.context.cloudflare?.env;
   return {
-    site: env?.NUXT_PICKER_TURNSTILE_SITE ?? config.pickerTurnstileSite,
-    secret: env?.NUXT_PICKER_TURNSTILE_SECRET ?? config.pickerTurnstileSecret,
+    site: env?.NUXT_TURNSTILE_SITE ?? config.turnstileSite,
+    secret: env?.NUXT_TURNSTILE_SECRET ?? config.turnstileSecret,
   };
 }
 
