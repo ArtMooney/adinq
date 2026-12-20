@@ -1,7 +1,8 @@
+import { siteOrigin } from "#shared/site.js";
+
 export const useCmsSeo = (seoContentTitle) => {
   const config = useRuntimeConfig();
   const imageBaseUrl = config.public.imageBaseUrl;
-  const publicSiteUrl = config.public.publicSiteUrl;
   const staticContentStore = useStaticContentStore();
 
   const staticContentSEO = computed(() => {
@@ -15,7 +16,7 @@ export const useCmsSeo = (seoContentTitle) => {
     ogDescription: () => staticContentSEO.value.ogDescription,
     ogImage: () =>
       `${imageBaseUrl}/cms-files/${staticContentSEO.value.ogImage}`,
-    ogUrl: `${publicSiteUrl}`,
+    ogUrl: siteOrigin,
     ogType: "website",
     ogSiteName: "Adinq",
     ogLocale: "sv_SE",

@@ -3,7 +3,7 @@
 ## Project Overview
 
 **ADinQ** is the website of a Swedish DOOH (Digital Out of Home) agency, built with **Nuxt 4** and deployed on
-**Cloudflare Pages** with **D1** (SQLite) as the database and **R2** for file storage. The site is in Swedish
+**Cloudflare Workers** with **D1** (SQLite) as the database and **R2** for file storage. The site is in Swedish
 (`sv-SE`).
 
 ---
@@ -15,11 +15,11 @@
 | Framework    | **Nuxt 4** (Vue 3, Nitro)                        |
 | Styling      | **Tailwind CSS v4** (via `@tailwindcss/vite`)    |
 | State        | **Pinia**                                       |
-| CMS          | **framecore-cms 0.3.3** (shared Nuxt module)     |
+| CMS          | **framecore-cms 0.6.0** (shared Nuxt module)     |
 | Database     | **Cloudflare D1** (SQLite) via **Drizzle ORM**   |
 | File storage | **Cloudflare R2**                                |
-| Deploy       | **Cloudflare Pages** (`cloudflare_pages` preset) |
-| Images       | **@nuxt/image** with the `weserv` provider       |
+| Deploy       | **Cloudflare Workers** (`cloudflare_module` preset) |
+| Images       | **@nuxt/image** via `/media/` and Weserv         |
 | Maps         | **Leaflet** via `@nuxtjs/leaflet`                |
 | Icons        | **unplugin-icons** with `@iconify/json`          |
 | Formatting   | **Prettier** with `prettier-plugin-tailwindcss`  |
@@ -45,7 +45,7 @@
 
 ```bash
 npm run dev              # Start the Nuxt dev server (with Cloudflare bindings)
-npm run build            # Build for production (Cloudflare Pages)
+npm run build            # Build for production (Cloudflare Workers)
 npm run preview          # Preview the production build
 npm run generate         # Generate a static site
 npm run postinstall      # Runs nuxt prepare (executed automatically after npm install)
@@ -129,7 +129,7 @@ adinq/
 │   │   ├── schema.ts             # Drizzle schema (all tables)
 │   │   └── client.ts             # useDrizzle() helper
 │   └── utils/
-│       ├── check-login.js        # Basic auth check
+│       ├── require-same-origin.js # Form and price picker origin checks
 │       └── mailgun/send-email.js # Mailgun integration
 ├── migrations/                   # Drizzle SQL migrations
 ├── scripts/
@@ -138,7 +138,7 @@ adinq/
 ├── nuxt.config.ts                # Nuxt configuration
 ├── drizzle.config.ts             # Drizzle Kit configuration
 ├── tailwind.config.js            # Tailwind configuration (base styles, plugins)
-├── wrangler.toml                 # Cloudflare Workers/Pages configuration
+├── wrangler.toml                 # Cloudflare Workers configuration
 └── .prettierrc                   # Prettier config (tailwindcss-plugin)
 ```
 
@@ -189,10 +189,11 @@ labels and static content per page/component. The shared `framecore-cms` module 
 - Import paths: `~~/server/...` (tilde prefix)
 
 ### Authentication
-- **Two-step auth**: Basic Auth (header) + CMS user login followed by an encrypted HttpOnly session cookie
-- Public APIs (`server/api/`) only require Basic Auth
-- The shared module's protected `/cms/*` routes require both Basic Auth and a CMS session;
-  `/cms/static` keeps the public site's Basic Auth contract
+- Public content APIs and `/cms/static` are accessible without credentials.
+- The CMS protects admin operations with an encrypted HttpOnly session cookie.
+- CMS login and reset limits use the private `schema.cmsAuthAttempts` table (migration 0017). Keep it out of `cmsTables`.
+- The price picker uses separate staff sessions and server-side role checks.
+- Contact and unsubscribe forms use same-origin POST and Turnstile when configured.
 
 ### Pinia stores
 - Defined with `defineStore()` (Options syntax, not Setup syntax)
@@ -213,6 +214,9 @@ labels and static content per page/component. The shared `framecore-cms` module 
 - Schema.org JSON-LD in `app.vue` (includes both office locations: Borås and Eskilstuna)
 - Robots: blocks indexing on non-main branches
 - Sitemap via `@nuxtjs/sitemap`
+- SEO and sitemap use the production URL in `shared/site.js`. Campaign and offer
+  links preserve the local or ADinQ Worker origin for testing.
+- The Worker serves media through `/media/` using the `FILES` binding.
 
 ---
 
@@ -220,22 +224,26 @@ labels and static content per page/component. The shared `framecore-cms` module 
 
 Configured in `nuxt.config.ts` → `runtimeConfig`:
 
+The sender for CMS password emails, price picker emails and form notifications
+comes from `settings.email_from` (id 1) in D1.
+The same row's `settings.email_to` receives contact messages, bookings and
+advice requests. It also sends contact form confirmations and serves as the
+fallback reply address for booking receipts.
+Unsubscribe requests go to `settings.unsubscribe_to` on the same row.
+
 ### Private (server-only)
 - `NUXT_MAILGUN_API_KEY` — Mailgun API key
-- `NUXT_EMAIL_FROM` — From address
-- `NUXT_CMS_MAILGUN_DOMAIN` — CMS password email domain (defaults to `mg.framecore.se`)
-- `NUXT_CMS_MAILGUN_BASE_URL` — Optional CMS Mailgun endpoint (defaults to `https://api.eu.mailgun.net`)
+- `NUXT_DEV_MAIL_TO` — Private test inbox for all site and CMS mail and replies. Leave unset in production.
+- `NUXT_MAILGUN_DOMAIN` — Mailgun sending domain (defaults to `mg.framecore.se`)
+- `NUXT_MAILGUN_BASE_URL` — Optional Mailgun endpoint (defaults to `https://api.eu.mailgun.net`)
 - `NUXT_CMS_SESSION_PASSWORD` — Random secret of at least 32 characters; required locally and in Cloudflare production/preview
-- `NUXT_EMAIL_TO` — Recipient address
-- `NUXT_UNSUBSCRIBE_TO` — Unsubscribe address
-- `NUXT_USERNAME` — Basic Auth username
-- `NUXT_USERPASS` — Basic Auth password
+- `NUXT_TURNSTILE_SECRET` — Server verification for contact, unsubscribe and the price picker
 
 ### Public (exposed to the client)
-- `NUXT_PUBLIC_USERNAME` — Public Basic Auth username
-- `NUXT_PUBLIC_USERPASS` — Public Basic Auth password
-- `NUXT_PUBLIC_IMAGE_BASE_URL` — Base URL for images (R2/weserv)
-- `NUXT_PUBLIC_SITE_URL` — Public URL of the site
+- `NUXT_TURNSTILE_SITE` — Shared widget sitekey, exposed as `public.turnstileSite`
+
+The Worker uses only the shared Mailgun and Turnstile names. Keep the old
+variables in Pages while it serves the previous deployment.
 
 ### Drizzle/Cloudflare (used in drizzle.config.ts)
 - `NUXT_CLOUDFLARE_ACCOUNT_ID`
@@ -260,15 +268,11 @@ const staticContent = computed(
 useCmsSeo("SEO page - Index");
 ```
 
-### Server API handler with auth
+### Public content API handler
 ```js
 export default defineEventHandler(async (event) => {
-  const config = useRuntimeConfig();
-  const headers = getHeaders(event);
-  if (!(await checkLogin(headers, config.userName, config.userPass))) {
-    throw createError({ statusCode: 401, statusMessage: "Unauthorized" });
-  }
-  // ...
+  const db = useDrizzle(event.context.cloudflare.env.DB);
+  return db.select().from(medarbetare).all();
 });
 ```
 

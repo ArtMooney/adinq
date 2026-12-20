@@ -1,5 +1,4 @@
 <script setup>
-const config = useRuntimeConfig();
 const staticContentStore = useStaticContentStore();
 const staticContent = computed(
   () => staticContentStore.getContentByTitle("page - PolitiskReklam").content,
@@ -13,10 +12,6 @@ definePageMeta({
 
 const { data: reklam, error } = await useFetch("/api/politisk-reklam", {
   method: "GET",
-  headers: {
-    Authorization:
-      "Basic " + btoa(config.public.userName + ":" + config.public.userPass),
-  },
   default: () => [],
 });
 </script>
