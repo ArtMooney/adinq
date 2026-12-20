@@ -3,13 +3,13 @@ import {
   pickerRequest,
 } from "~~/server/utils/price-picker/access";
 import { loadPicker } from "~~/server/utils/price-picker/catalog";
-import { pickerHash } from "~~/server/utils/price-picker/hash";
+import { pickerHistoryKey } from "~~/server/utils/price-picker/hash";
 import { sql } from "drizzle-orm";
 export default defineEventHandler(async (event) => {
   const db = await pickerRequest(event);
   const identity = await pickerIdentity(event, db);
   if (identity.role !== "admin") throw createError({ statusCode: 403 });
-  const key = await pickerHash("price-picker-history:" + identity.email);
+  const key = await pickerHistoryKey(identity.email);
   const { id, amount, mode, percent, weeks, action } =
     (await readBody(event)) ?? {};
   if (typeof id !== "string" || !["read", "save"].includes(action))

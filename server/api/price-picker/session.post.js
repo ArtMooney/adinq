@@ -1,4 +1,5 @@
 import { pickerHash } from "~~/server/utils/price-picker/hash";
+import { pickerCodeLifetime } from "~~/server/utils/price-picker/expiry";
 import { and, eq, gt, lt, sql, inArray } from "drizzle-orm";
 import {
   price_picker_sessions as sessions,
@@ -100,7 +101,7 @@ export default defineEventHandler(async (event) => {
       and(
         eq(sessions.email, user.email),
         lt(sessions.attempts, 5),
-        gt(sessions.requestedAt, now - 600_000),
+        gt(sessions.requestedAt, now - pickerCodeLifetime),
       ),
     )
     .returning({ codeHash: sessions.codeHash })

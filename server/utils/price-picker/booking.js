@@ -14,6 +14,7 @@ import {
 import { validAddress } from "../mailgun/email-settings.js";
 import { campaignText } from "#shared/price-picker/document.js";
 import { pickerHash } from "./hash.js";
+import { pickerRequestWindow } from "./expiry.js";
 import {
   requirePickerSecret,
   sealPickerData,
@@ -78,7 +79,7 @@ export async function reserveRequest(db, config, ip, orgNr, total, limit = 3) {
     .replaceAll("-", "")
     .slice(0, 12)
     .toUpperCase();
-  const cutoff = now - 600_000;
+  const cutoff = now - pickerRequestWindow;
   await db.run(
     sql`DELETE FROM price_picker_requests WHERE created_at <= ${cutoff}`,
   );
@@ -245,7 +246,7 @@ export async function sendBookingCopy(event, db, config, token) {
     INSERT INTO price_picker_requests (ref, client, fingerprint, created_at)
     SELECT 'copy-' || ref, 'copy-' || client, 'copy-' || fingerprint, created_at
     FROM price_picker_requests
-    WHERE ref = ${reference} AND created_at > ${Date.now() - 600000}
+    WHERE ref = ${reference} AND created_at > ${Date.now() - pickerRequestWindow}
     ON CONFLICT(ref) DO NOTHING RETURNING ref
   `);
   if (!result)

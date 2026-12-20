@@ -173,6 +173,8 @@ npx wrangler d1 execute adinq --local --file=migrations/0010_price_picker_offers
 npx wrangler d1 execute adinq --local --file=migrations/0011_price_picker_booking_settings.sql
 npx wrangler d1 execute adinq --local --file=migrations/0012_price_picker_history_weeks.sql
 npx wrangler d1 execute adinq --local --file=migrations/0013_price_picker_staff_phone.sql
+# Apply the CMS and settings migrations 0014–0018 described above first.
+npx wrangler d1 execute adinq --local --file=migrations/0019_price_picker_cleanup_indexes.sql
 ```
 
 For production, replace `--local` with `--remote` only for migrations that have
@@ -193,6 +195,24 @@ Large-screen records in `price_picker_locations.details` can include
 `broadcastHours` and `minViewsPerScreen`. Only staff see `fromPrice` with
 `timeUnit`, `maxLoopAds` and `sellableSlots`. Import these fields separately
 from the private location data. The migration contains no prices.
+
+### Daily database cleanup
+
+Apply [0019_price_picker_cleanup_indexes.sql](./migrations/0019_price_picker_cleanup_indexes.sql)
+once per database. It indexes offer expiry, request creation and price history
+by staff, location and ID. It does not delete data.
+
+The Worker runs [daily cleanup](./server/plugins/daily-cleanup.js) at 02:00 UTC
+using the Cron Trigger in `wrangler.toml`. Keep the schedule in both files in
+sync. The job uses the Worker's `DB` binding and requires no HTTP endpoint.
+It removes expired offers, requests at least ten minutes old and expired CMS
+authentication attempts. A staff session and a login code can share a row.
+Cleanup preserves any valid session or code and removes the row once both
+have expired. Sign history is removed when the staff email or Storbild
+location no longer exists. Keep both tables populated during imports.
+
+The existing cleanup on new offers, reservations, logouts and CMS activity
+still runs. Each administrator retains the last 20 prices per sign.
 
 ### Pricing and occupancy data
 
@@ -361,7 +381,8 @@ emailing or submitting an offer. It rejects changed totals or terms.
 The customer URL uses a random reference in the fragment. D1 stores a hash
 and a sealed offer. Anyone with the link can see the customer-facing document,
 including the supplied contact name, company and offered total. Keep these
-links private. Expired entries are removed on subsequent offer creation.
+links private. Expired entries are removed on subsequent offer creation or by
+the daily cleanup, whichever comes first.
 Campaign and offer links keep the current origin on localhost and on the
 ADinQ Worker, including `<branch>-adinq.framecore.workers.dev` previews.
 Other hosts use the production URL in `shared/site.js`.

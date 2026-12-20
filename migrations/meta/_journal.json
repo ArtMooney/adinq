@@ -134,6 +134,13 @@
       "when": 1797702665477,
       "tag": "0018_settings_unsubscribe_to",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1797778220148,
+      "tag": "0019_price_picker_cleanup_indexes",
+      "breakpoints": true
     }
   ]
 }

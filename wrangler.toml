@@ -2,6 +2,10 @@ name = "adinq"
 compatibility_date = "2025-10-16"
 keep_vars = true
 
+# Daily D1 cleanup at 02:00 UTC.
+[triggers]
+crons = ["0 2 * * *"]
+
 # High ceiling for bursts of API traffic. Keep previews on a separate counter.
 [[ratelimits]]
 name = "API_RATE_LIMITER"

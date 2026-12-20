@@ -250,19 +250,27 @@ export const price_picker_images = sqliteTable("price_picker_images", {
   photo: text("photo"),
 });
 
-export const price_picker_requests = sqliteTable("price_picker_requests", {
-  ref: text("ref").primaryKey(),
-  client: text("client").notNull(),
-  fingerprint: text("fingerprint").notNull(),
-  createdAt: integer("created_at").notNull(),
-});
+export const price_picker_requests = sqliteTable(
+  "price_picker_requests",
+  {
+    ref: text("ref").primaryKey(),
+    client: text("client").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("price_picker_requests_created_at").on(t.createdAt)],
+);
 
 // Only sealed content is persisted. The original link token stays with the recipient.
-export const price_picker_offers = sqliteTable("price_picker_offers", {
-  tokenHash: text("token_hash").primaryKey(),
-  sealed: text("sealed").notNull(),
-  expiresAt: integer("expires_at").notNull(),
-});
+export const price_picker_offers = sqliteTable(
+  "price_picker_offers",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    sealed: text("sealed").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => [index("price_picker_offers_expires_at").on(t.expiresAt)],
+);
 export const price_picker_sign_history = sqliteTable(
   "price_picker_sign_history",
   {
@@ -275,6 +283,13 @@ export const price_picker_sign_history = sqliteTable(
     weeks: real("weeks"),
     savedAt: integer("saved_at").notNull(),
   },
+  (t) => [
+    index("price_picker_history_staff_location_id").on(
+      t.staffKey,
+      t.location,
+      t.id,
+    ),
+  ],
 );
 
 export const settings = sqliteTable(

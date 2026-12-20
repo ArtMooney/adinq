@@ -7,3 +7,7 @@ export async function pickerHash(value) {
     byte.toString(16).padStart(2, "0"),
   ).join("");
 }
+
+export function pickerHistoryKey(email) {
+  return pickerHash("price-picker-history:" + email);
+}

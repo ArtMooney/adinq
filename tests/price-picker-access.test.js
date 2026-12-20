@@ -70,6 +70,8 @@ const { default: profile } =
   await import("../server/api/price-picker/profile.post.js");
 const { default: history } =
   await import("../server/api/price-picker/history.post.js");
+const { cleanupPickerData } =
+  await import("../server/utils/price-picker/cleanup.js");
 hooks.deregister();
 
 const email = "test@example.invalid";
@@ -81,7 +83,8 @@ const previewOrigin = "https://price-picker-adinq.framecore.workers.dev";
 function setup(t, env = {}, origin = "https://example.invalid") {
   const db = drizzle(":memory:");
   const sql = db.$client;
-  db.batch = (queries) => sql.transaction(() => queries.map((q) => q.all()))();
+  db.batch = (queries) =>
+    sql.transaction(() => queries.map((q) => q.prepare().execute().sync()))();
   for (const migration of ["0006_price_picker", "0007_price_picker_images"]) {
     sql.exec(
       readFileSync(
@@ -171,6 +174,7 @@ function setup(t, env = {}, origin = "https://example.invalid") {
     "0016_settings_email_to",
     "0017_cms_auth_attempts",
     "0018_settings_unsubscribe_to",
+    "0019_price_picker_cleanup_indexes",
   ]) {
     sql.exec(
       readFileSync(
@@ -225,6 +229,51 @@ function setup(t, env = {}, origin = "https://example.invalid") {
   }
   return { db, sql, messages, call, code };
 }
+
+test("Daglig rensning tar bara bort utgångna offerter, reservationer och CMS-försök", async (t) => {
+  const { db, sql } = setup(t);
+  sql.exec(`
+    INSERT INTO price_picker_offers VALUES ('old','x',1000000), ('new','y',1000001);
+    INSERT INTO price_picker_requests VALUES
+      ('old','a','b',400000), ('copy-old','c','d',400000), ('new','e','f',400001);
+    INSERT INTO cms_auth_attempts (bucket,expires_at) VALUES ('old',1000000), ('new',1000001);
+  `);
+  await cleanupPickerData(db, 1_000_000);
+  await cleanupPickerData(db, 1_000_000);
+  for (const query of [
+    "SELECT token_hash FROM price_picker_offers",
+    "SELECT ref FROM price_picker_requests",
+    "SELECT bucket FROM cms_auth_attempts",
+  ]) {
+    assert.deepEqual(sql.prepare(query).pluck().all(), ["new"]);
+  }
+});
+
+test("Rensning bevarar giltiga koder och sessioner på samma rad oberoende av varandra", async (t) => {
+  const { db, sql } = setup(t);
+  sql.exec(`
+    INSERT INTO price_picker_sessions (email,code_hash,requested_at,attempts,token_hash,expires_at) VALUES
+      ('expired-code','old',400000,1,NULL,NULL),
+      ('expired-session',NULL,0,1,'old',1000000),
+      ('code','new',400001,4,'expired',1000000),
+      ('session','old',400000,2,'valid',1000001),
+      ('both','fresh',400001,2,'active',1000001);
+  `);
+  await cleanupPickerData(db, 1_000_000);
+  assert.deepEqual(
+    sql
+      .prepare(
+        "SELECT email,code_hash,attempts,token_hash,expires_at FROM price_picker_sessions ORDER BY email",
+      )
+      .raw()
+      .all(),
+    [
+      ["both", "fresh", 2, "active", 1000001],
+      ["code", "new", 4, null, null],
+      ["session", null, 0, "valid", 1000001],
+    ],
+  );
+});
 
 test("CMS kan använda inloggningsräknarna utan att exponera dem i admin", (t) => {
   const { db, sql } = setup(t);
@@ -1910,6 +1959,34 @@ test("Admin kan spara och läsa priser för offertskyltar. Andra roller nekas", 
     1234,
   );
 });
+test("Historiken behåller 20 priser per skylt och rensas när skylten eller kontot tas bort", async (t) => {
+  const { db, sql, call, code } = setup(t);
+  sql.exec(`
+    UPDATE price_picker_staff SET role='Administratör' WHERE id=1;
+    UPDATE price_picker_locations SET details=json_set(details,'$.mediaType','storbild_offert') WHERE id='led';
+  `);
+  const { cookie } = await call(login(await code()));
+  for (let amount = 1; amount <= 21; amount++) {
+    await call(
+      { action: "save", id: "led", mode: "unitPrices", amount },
+      { cookie },
+      history,
+    );
+  }
+  const count = () =>
+    sql.prepare("SELECT count(*) FROM price_picker_sign_history").pluck().get();
+  assert.equal(count(), 20);
+  // The same marketplace ID in Butiks-TV does not represent a Storbild sign.
+  sql.exec(`INSERT INTO price_picker_sign_history (staff_key,location,amount,mode,saved_at)
+    SELECT staff_key,'a',1,mode,saved_at FROM price_picker_sign_history LIMIT 1`);
+  const now = Date.now() + 1;
+  await cleanupPickerData(db, now);
+  assert.equal(count(), 20);
+  sql.exec("DELETE FROM price_picker_staff WHERE id=1");
+  await cleanupPickerData(db, now);
+  assert.equal(count(), 0);
+});
+
 test("Beläggning tar med sändningsdagarna och visningsandelen för vald skärm", async (t) => {
   const { call, code } = setup(t);
   const { cookie } = await call(login(await code()));
