@@ -629,6 +629,165 @@ test("Anpassade scheman visar enhetspriset utan årsjämförelse och räknar öv
   });
 });
 
+test("Samma sammanhängande datum ger samma pris med slutdatum och egna perioder", () => {
+  const start = "2027-01-01";
+  const cards = {
+    ...pricing,
+    storbild: {
+      ...pricing.storbild,
+      eskilstunaLedWeekly: { 1: [89], 4: [71], 12: [59], 26: [47], 52: [31] },
+    },
+  };
+  for (const store of [tv, led]) {
+    const maxDays = store === tv ? 366 : 365;
+    for (let days = 1; days <= maxDays; days++) {
+      const end = campaignEnd(start, days);
+      const selection = {
+        start,
+        seconds: 10,
+        ...(store === tv ? { end } : { ledEnd: end }),
+      };
+      const schedules = {
+        [store.id]: { mode: "periods", periods: [{ start, end }] },
+      };
+      const price = (options) => {
+        const input = {
+          stores: [store],
+          pricing: cards,
+          role: "sales",
+          selection: options,
+        };
+        const quote = calculateQuote(input);
+        const { weekly, monthly } = comparePeriods(input, quote);
+        return {
+          tier: quote.items[0].tier,
+          total: quote.total,
+          weekly,
+          monthly,
+        };
+      };
+      const ordinary = price(selection);
+      const scheduled = price({
+        start,
+        seconds: 10,
+        months: 12,
+        weeks: 12,
+        schedules,
+      });
+      const message = `${store.mediaType}, ${days} dagar`;
+      assert.deepEqual(scheduled, ordinary, message);
+    }
+  }
+});
+
+test("En egen inomhusperiod prissätts efter sina månader oavsett grundperiod", () => {
+  const golf = { id: "g", mediaType: "golftv", hasCommission: true };
+  const january = { start: "2027-01-01", end: "2027-01-31" };
+  const price = (periods, options = {}) => {
+    const selection = {
+      start: "2026-12-01",
+      months: 12,
+      schedules: { g: { mode: "periods", periods } },
+      ...options,
+    };
+    const input = { stores: [golf], pricing, selection, role: "sales" };
+    const q = calculateQuote(input);
+    return { ...q.items[0], ...comparePeriods(input, q) };
+  };
+  for (const months of [1, 3, 6, 12]) {
+    const row = price([january, january], { months });
+    assert.equal(row.tier, 1);
+    assert.equal(row.total, 31);
+    assert.equal(row.monthly, 31);
+    assert.equal(row.activeDays, 31);
+  }
+  const split = price([january, { start: "2028-02-01", end: "2028-03-31" }]);
+  assert.equal(split.activeDays, 91);
+  assert.equal(split.tier, 3);
+  assert.equal(split.total, 69);
+  assert.equal(split.monthly, 23);
+  const leapMonth = price([{ start: "2028-02-01", end: "2028-02-29" }]);
+  assert.equal(leapMonth.total, 31);
+  assert.equal(leapMonth.monthly, 31);
+  const short = price([{ start: "2027-01-01", end: "2027-01-14" }]);
+  assert.equal(short.shortPeriod, true);
+  assert.equal(short.monthly, short.total);
+  assert.equal(price([january], { tierMonths: 3 }).tier, 1);
+  assert.equal(price([january], { months: 3, schedules: {} }).total, 69);
+});
+
+test("Veckopris med material räknar gemensamma LED-dagar en gång och hoppar över uppehåll", () => {
+  const start = "2027-01-01";
+  const input = {
+    pricing,
+    stores: [led, { ...led, id: "e" }],
+    role: "sales",
+    materials: [{ id: "sb_ready", flow: "storbild", price: 20, days: 3 }],
+    selection: {
+      start,
+      weeks: 12,
+      materials: [{ id: "sb_ready", count: 1 }],
+      schedules: {
+        b: { mode: "periods", periods: [{ start, end: "2027-01-21" }] },
+        e: {
+          mode: "periods",
+          periods: [
+            { start: "2027-01-15", end: "2027-01-21" },
+            { start: "2027-02-01", end: "2027-02-07" },
+          ],
+        },
+      },
+    },
+  };
+  const q = calculateQuote(input);
+  assert.equal(q.total, 3 * 24 + 40 + 20);
+  assert.deepEqual(comparePeriods(input, q), { weekly: 33 });
+});
+
+test("Blandade jämförelsepriser respekterar provisionsundantag för varje medium", () => {
+  const input = {
+    pricing,
+    stores: [led, { id: "g", mediaType: "golftv", hasCommission: true }],
+    role: "admin",
+    selection: {
+      weeks: 4,
+      months: 1,
+      discountPct: 50,
+      excludeCommission: true,
+    },
+  };
+  const q = calculateQuote(input);
+  assert.equal(q.total, 48 + 31);
+  assert.deepEqual(comparePeriods(input, q), {
+    weekly: 12,
+    monthly: 31,
+    annual: { weekly: 12, monthly: 23, total: 52 * 12 + 12 * 23 },
+  });
+  input.selection = { weeks: 4, months: 1, discountKr: 16 };
+  const fixed = comparePeriods(input, calculateQuote(input));
+  assert.equal(fixed.weekly, 20);
+  assert.equal(fixed.monthly, 31);
+
+  const start = "2027-01-01";
+  input.selection = {
+    start,
+    weeks: 12,
+    months: 12,
+    discountPct: 50,
+    excludeCommission: true,
+    schedules: {
+      b: { mode: "periods", periods: [{ start, end: "2027-01-28" }] },
+      g: { mode: "periods", periods: [{ start, end: "2027-03-31" }] },
+    },
+  };
+  const scheduled = calculateQuote(input);
+  assert.equal(scheduled.total, 48 + 69);
+  assert.deepEqual(comparePeriods(input, scheduled), {
+    weekly: 12,
+    monthly: 23,
+  });
+});
+
 test("Kundofferten specificerar medier, enhetspriser och helår utan att röja ett ersatt pris", () => {
   const input = {
     stores: [led, { id: "g", mediaType: "golftv" }],

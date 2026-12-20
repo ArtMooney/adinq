@@ -7,6 +7,7 @@ import {
   requireValid as check,
   shareRatio,
 } from "#shared/price-picker/schedule.js";
+import { intervalDays, intervalMonths, tvDays } from "./periods.js";
 
 export function validateOptions(stores, s, role) {
   const byId = new Map(stores.map((x) => [x.id, x]));
@@ -130,19 +131,18 @@ export function priceScheduled(stores, s, priceSlice) {
     union.at(-1)[1] - union[0][0] < maxCampaignDays,
     "Delperioderna omfattar för många dagar.",
   );
-  const days = union.reduce((sum, [a, b]) => sum + b - a + 1, 0);
-  const months = union.reduce((sum, [a, b]) => sum + monthsBetween(a, b), 0);
-  const autoTier =
-    months >= 11.5 || days >= 355
-      ? 12
-      : months >= 5.8 || days >= 175
-        ? 6
-        : months >= 2.8 || days >= 85
-          ? 3
-          : 1;
+  const days = intervalDays(union);
   const points = [...new Set(intervals.flatMap(([a, b]) => [a, b + 1]))].sort(
     (a, b) => a - b,
   );
+  const tv = stores[0].mediaType === "butikstv";
+  const period = tv ? tvDays(days) : null;
+  // Använd samma månadsregel som vid ett vanligt slutdatum. Bevara hela
+  // kalendermånader vid fleråriga scheman och när platser avlöser varandra.
+  const singleMonths =
+    points.length === 2 && days <= 366 ? period?.months : undefined;
+  const months = tv ? (singleMonths ?? intervalMonths(union)) : undefined;
+  const tier = period?.tier ?? days / 7;
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1],
       b = points[i] - 1;
@@ -150,14 +150,13 @@ export function priceScheduled(stores, s, priceSlice) {
       e.plan.intervals.some(([from, to]) => a >= from && b <= to),
     );
     if (!active.length) continue;
-    const tv = active[0].store.mediaType === "butikstv";
-    const units = tv ? monthsBetween(a, b) : (b - a + 1) / 7;
+    const units = tv ? (singleMonths ?? monthsBetween(a, b)) : (b - a + 1) / 7;
     const lines = priceSlice(
       active.map((e) => e.store),
       {
         byId,
         units,
-        tier: tv ? autoTier : Math.max(1, Math.round(days / 7)),
+        tier,
       },
     );
     for (const line of lines) {

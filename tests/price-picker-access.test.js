@@ -1255,6 +1255,37 @@ test("Rekommenderad produktionstid ger en varning men grundgränsen för start g
   await call({ ...body, contact }, {}, booking);
   assert.match(messages.at(-1).get("text"), /Kort ledtid/);
 });
+test("En delad offert visar jämförelsepriset för LED-skärmens egna fyra veckor", async (t) => {
+  const { call, code } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const selection = {
+    ...proposal.selection,
+    weeks: 12,
+    schedules: {
+      led: {
+        mode: "periods",
+        periods: [{ start: proposal.selection.start, end: "2090-01-28" }],
+      },
+    },
+  };
+  const q = (await call({ ...proposal, selection }, { cookie }, quote)).data;
+  assert.equal(q.total, 4 * 23 + 2);
+  assert.deepEqual(q.comparison, { weekly: 24 });
+  const { data } = await call(
+    { ...proposal, selection, action: "offer", expectedTotal: q.total, until },
+    { cookie },
+    campaign,
+  );
+  const view = (
+    await call({ action: "openOffer", token: data.token }, {}, campaign)
+  ).data;
+  assert.match(
+    view.document,
+    /Jämförelsepris · 24 kr\/vecka \(inkl\. material\)/,
+  );
+  assert.doesNotMatch(view.document, /Helår/);
+});
+
 test("Offertens veckor visar publika sändningsdagar utan interna priser", async (t) => {
   const { call, code } = setup(t);
   const { cookie } = await call(login(await code()));

@@ -6,7 +6,13 @@ import {
   activePlan,
 } from "#shared/price-picker/schedule.js";
 import { rankedSlots, priceScheduled, validateOptions } from "./schedule.js";
-import { periodDays } from "./periods.js";
+import {
+  campaignIntervals,
+  intervalDays,
+  intervalMonths,
+  periodDays,
+  tvDays,
+} from "./periods.js";
 import {
   materialForSelection,
   productionForSeconds,
@@ -64,18 +70,6 @@ function durationPrice(row, seconds, step) {
 function tvPeriod({ start, end, months }) {
   if (!end) return { months, tier: months };
   return tvDays(periodDays(start, end));
-}
-
-function tvDays(days) {
-  // Samma tolerans för kalendermånader som i offertunderlaget.
-  const preset = [
-    [28, 31, 1],
-    [88, 93, 3],
-    [180, 185, 6],
-    [365, 366, 12],
-  ].find(([min, max]) => days >= min && days <= max);
-  const tier = days >= 360 ? 12 : days >= 180 ? 6 : days >= 85 ? 3 : 1;
-  return { months: preset?.[2] ?? days / 30.416, tier };
 }
 
 // Äldre sparade scheman utan annualTier följer den dåvarande gemensamma basen.
@@ -263,6 +257,12 @@ function screenPrices(stores, pricing, selection, role, slice) {
       };
     }
     const golf = store.mediaType === "golftv";
+    const cfg = golf && selection.schedules?.[store.id];
+    const plan = cfg
+      ? activePlan(rangeFor(store.mediaType, selection), cfg)
+      : null;
+    const indoorMonths =
+      cfg?.mode === "periods" ? intervalMonths(plan.intervals) : months;
     const table =
       pricing.storbild[golf ? "golfTvMonthly" : ledTables[store.priceModel]];
     check(table, "Pris saknas för en av de valda skärmarna.");
@@ -272,7 +272,7 @@ function screenPrices(stores, pricing, selection, role, slice) {
       (value != null ? 1 : undefined);
     const { tier, tierWarning } = resolveTier(
       store,
-      nearest(golf ? months : (slice?.tier ?? weeks)),
+      nearest(golf ? indoorMonths : (slice?.tier ?? weeks)),
       nearest(requestedTier(store, selection, golf ? tierMonths : tierWeeks)),
       role,
       pricing.rules,
@@ -292,14 +292,8 @@ function screenPrices(stores, pricing, selection, role, slice) {
       unitPrice = roundTo(unitPrice * scale, pricing.storbildRoundingStep);
     }
     unitPrice = override ?? unitPrice;
-    let length = slice?.units ?? (golf ? months : weeks);
-    let schedule;
-    if (golf && selection.schedules?.[store.id]) {
-      const range = rangeFor(store.mediaType, selection);
-      const plan = activePlan(range, selection.schedules[store.id]);
-      schedule = { schedule: plan.label, activeDays: plan.count };
-      length *= plan.count / periodDays(range.start, range.end);
-    }
+    const length =
+      (slice?.units ?? (golf ? indoorMonths : weeks)) * (plan?.ratio ?? 1);
     return {
       store,
       basePrice,
@@ -307,7 +301,7 @@ function screenPrices(stores, pricing, selection, role, slice) {
       tier,
       tierWarning,
       weekTiers: golf ? undefined : tiers,
-      ...schedule,
+      ...(plan ? { schedule: plan.label, activeDays: plan.count } : {}),
       gross: (override ?? basePrice) * length,
       total: unitPrice * length,
     };
@@ -709,6 +703,29 @@ export function calculateQuote({
   return result;
 }
 
+// Fördela varje rabatt inom samma grupp som i säljarkalkylen. Behåll
+// ören fram till avrundningen av jämförelsepriset per vecka eller månad.
+function mixedAirtime(quote, indoorStores) {
+  if (!quote.mediaDiscount)
+    return { led: quote.storbild_led, indoor: quote.golftv };
+  const indoorIds = new Set(indoorStores.map((s) => s.id));
+  const regular = { led: 0, indoor: 0, net: quote.breakdown.regularNet };
+  const commission = { led: 0, indoor: 0, net: quote.breakdown.commissionNet };
+  for (const row of quote.items) {
+    const group = row.hasCommission ? commission : regular;
+    if (indoorIds.has(row.id)) group.indoor += row.total;
+    else group.led += row.total;
+  }
+  const result = { led: 0, indoor: 0 };
+  for (const { led, indoor, net } of [regular, commission]) {
+    if (!net) continue;
+    const factor = net / (led + indoor);
+    result.led += led * factor;
+    result.indoor += indoor * factor;
+  }
+  return result;
+}
+
 // Use the same price cards, material, discounts and access checks as the
 // selected campaign. Only return aggregate values for the alternatives.
 export function comparePeriods(input, quote) {
@@ -722,8 +739,10 @@ export function comparePeriods(input, quote) {
   )
     return;
   const tv = stores[0].mediaType === "butikstv";
-  const led = stores.some((s) => s.mediaType.startsWith("storbild_"));
-  const indoor = stores.some((s) => s.mediaType === "golftv");
+  const ledStores = stores.filter((s) => s.mediaType.startsWith("storbild_"));
+  const indoorStores = stores.filter((s) => s.mediaType === "golftv");
+  const led = ledStores.length > 0;
+  const indoor = indoorStores.length > 0;
   const recalculate = (period) =>
     calculateQuote({
       ...input,
@@ -739,13 +758,10 @@ export function comparePeriods(input, quote) {
   function rates(q, monthCount, weekCount) {
     if (led && indoor) {
       // Separate units for airtime. The one-off production cost is in the total.
-      const media = q.storbild_led + q.golftv;
-      const factor = media
-        ? Math.max(0, media - (q.mediaDiscount ?? 0)) / media
-        : 0;
+      const amounts = mixedAirtime(q, indoorStores);
       return {
-        weekly: Math.round((q.storbild_led / Math.max(weekCount, 1)) * factor),
-        monthly: Math.round((q.golftv / monthCount) * factor),
+        weekly: Math.round(amounts.led / Math.max(weekCount, 1)),
+        monthly: Math.round(amounts.indoor / monthCount),
       };
     }
     return led
@@ -766,11 +782,18 @@ export function comparePeriods(input, quote) {
     }
     return;
   }
+  const hasPeriods = (group) =>
+    group.some((store) => selection.schedules?.[store.id]?.mode === "periods");
   const duration = tv
     ? (quote.scheduledMonths ?? tvPeriod(selection).months)
-    : months;
-  const result = rates(quote, duration, weeks);
-  if (tv && duration < 1) result.shortPeriod = true;
+    : hasPeriods(indoorStores)
+      ? intervalMonths(campaignIntervals(indoorStores, "golftv", selection))
+      : months;
+  const ledWeeks = hasPeriods(ledStores)
+    ? intervalDays(campaignIntervals(ledStores, "storbild_led", selection)) / 7
+    : weeks;
+  const result = rates(quote, duration, ledWeeks);
+  if (!led && duration < 1) result.shortPeriod = true;
   if (Object.keys(selection.schedules ?? {}).length) return result;
   const annualAvailable = tv
     ? duration < 12 && pricing.standardPrices?.m12
