@@ -50,6 +50,11 @@ export function locationPeriod(store, selection) {
   return start + " – " + end;
 }
 
+export function campaignPeriodText({ label, start, end, dates }) {
+  const period = label + " · " + start + " – " + end;
+  return dates ? period + "\nValda dagar · " + dates.join(", ") : period;
+}
+
 function specifications(store, selection, legacy) {
   const tv = store.mediaType === "butikstv";
   const double =
@@ -102,7 +107,8 @@ function offerPrice(amount) {
   return amount.toLocaleString("sv-SE") + " kr";
 }
 
-function offerMediaLines(stores, quote) {
+export function offerMediaLines({ stores, quote, selection }) {
+  if (selection.customTotal != null) return [];
   const types = new Set(stores.map((s) => s.mediaType));
   const signs = new Set(
     stores.filter((s) => s.mediaType === "storbild_offert").map((s) => s.id),
@@ -123,7 +129,7 @@ function offerMediaLines(stores, quote) {
       "Sändningstid Inomhusskärm · " + offerPrice(quote.golftv),
     signTotal > 0 && "Storbild på offert · " + offerPrice(signTotal),
     quote.quoteCount > 0 && "Storbild på offert · Prissätts separat",
-  ];
+  ].filter(Boolean);
 }
 
 function offerComparison({ comparison, material }, includeAnnual = true) {
@@ -169,8 +175,9 @@ export function campaignLocations({
   const mixedPeriods =
     includeLocationDates &&
     Object.values(s.schedules ?? {}).some((cfg) => cfg.mode === "periods");
+  const rows = new Map(q.items?.map((row) => [row.id, row]));
   return stores.map((store) => {
-    const row = q.items?.find((i) => i.id === store.id);
+    const row = rows.get(store.id);
     const share =
       store.mediaType === "storbild_led"
         ? shareText(
@@ -245,22 +252,14 @@ export function campaignText(summary) {
     views
       ? "Visningar per dag på valda skärmar · " + views.toLocaleString("sv-SE")
       : null,
-    ...periods.map(
-      (p) =>
-        p.label +
-        " · " +
-        p.start +
-        " – " +
-        p.end +
-        (p.dates ? "\nValda dagar · " + p.dates.join(", ") : ""),
-    ),
+    ...periods.map(campaignPeriodText),
     tv ? s.seconds + " sekunder" : null,
     ...campaignLocations(summary),
     stores.some(isPartner)
       ? "ADinQ kontrollerar tillgänglighet på partnerplatser före bokning."
       : null,
     ...materials,
-    ...(detailed && s.customTotal == null ? offerMediaLines(stores, q) : []),
+    ...(detailed ? offerMediaLines(summary) : []),
     !detailed && s.customTotal == null && q.quoteCount !== stores.length
       ? "Sändningstid " + (q.butikstv + q.storbild_led + q.golftv) + " kr"
       : null,

@@ -7,42 +7,22 @@ const useDev = process.env.USE_DEV_DB === "true";
 
 function getLocalDbPath() {
   const wranglerDir = "./.wrangler/state/v3/d1/miniflare-D1DatabaseObject";
-
-  try {
-    if (!fs.existsSync(wranglerDir)) {
-      throw new Error(
-        `Wrangler database directory not found.
-        
-Run this command first to create the LOCAL database:
-  npx wrangler d1 execute [database-name] --local --command="SELECT 1"
-  
-Note: --local flag ensures this runs against your local dev database, not production.
-This will initialize the local D1 database structure.`,
-      );
-    }
-
-    const files = fs.readdirSync(wranglerDir);
-    const sqliteFile = files.find((file) => file.endsWith(".sqlite"));
-
-    if (!sqliteFile) {
-      throw new Error(
-        `No .sqlite file found in ${wranglerDir}
-        
-Run this command to create it:
-  npx wrangler d1 execute [database-name] --local --command="SELECT 1"`,
-      );
-    }
-
-    return path.join(wranglerDir, sqliteFile);
-  } catch (error) {
-    console.error("\n❌ Could not find local database.");
-    console.error("\n💡 To fix this, run:");
-    console.error(
-      '   npx wrangler d1 execute [database-name] --local --command="SELECT 1"',
+  const files = fs.existsSync(wranglerDir)
+    ? fs
+        .readdirSync(wranglerDir)
+        .filter(
+          (file) => file !== "metadata.sqlite" && file.endsWith(".sqlite"),
+        )
+    : [];
+  if (!files.length)
+    throw new Error(
+      'Initialize local D1 with npx wrangler d1 execute adinq --local --command="SELECT 1"',
     );
-    console.error("\n   Then run your drizzle-kit command again.\n");
-    throw error;
-  }
+  if (files.length > 1)
+    throw new Error(
+      `Multiple local D1 databases in ${wranglerDir}. Cannot identify adinq safely.`,
+    );
+  return path.join(wranglerDir, files[0]);
 }
 
 export default defineConfig({

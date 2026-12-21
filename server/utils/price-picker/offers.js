@@ -12,6 +12,7 @@ import {
   campaignText,
   campaignLocations,
   offerDocument,
+  offerMediaLines,
 } from "#shared/price-picker/document.js";
 import { maxFilmSeconds } from "./pricing.js";
 import { scheduleRows } from "#shared/price-picker/schedule.js";
@@ -59,8 +60,10 @@ function offerStores({ stores, identity }) {
   );
 }
 
-// Samma totalpris kan gälla efter att t.ex. filmformat eller slinga ändrats.
-function offerTerms(request) {
+// Äldre länkar saknar versionsnummer och kontrollerar inte delpriserna.
+const termsHashVersion = 2;
+
+function offerTerms(request, version) {
   const stores = offerStores(request);
   const lines = campaignLocations({ ...request, stores, detailed: true });
   const locations = stores.map((store, index) => [
@@ -70,11 +73,16 @@ function offerTerms(request) {
     store.materialSpecNote,
     store.mediaType === "storbild_led" ? store.loopSeconds : null,
   ]);
-  return pickerHash(JSON.stringify([campaignText(request), locations]));
+  const terms = [campaignText(request), locations];
+  if (version === 2) terms.push(offerMediaLines(request));
+  return pickerHash(JSON.stringify(terms));
 }
 
 async function matchesTerms(request, saved) {
-  if (saved.termsHash) return saved.termsHash === (await offerTerms(request));
+  if (saved.termsHash)
+    return (
+      saved.termsHash === (await offerTerms(request, saved.termsHashVersion))
+    );
   // Äldre länkar har bara den korta jämförelsetexten och originalofferten.
   const text = campaignText({
     ...request,
@@ -147,7 +155,8 @@ export async function createOffer(event, config, request) {
     seller,
     until,
     document,
-    termsHash: await offerTerms(request),
+    termsHashVersion,
+    termsHash: await offerTerms(request, termsHashVersion),
     total: quote.total,
     campaign: campaign(body, 3, true),
   };

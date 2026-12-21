@@ -1,0 +1,2 @@
+# Drizzle hashes the SQL file bytes.
+migrations/*.sql text eol=lf

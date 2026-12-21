@@ -175,6 +175,7 @@ function setup(t, env = {}, origin = "https://example.invalid") {
     "0017_cms_auth_attempts",
     "0018_settings_unsubscribe_to",
     "0019_price_picker_cleanup_indexes",
+    "0020_price_picker_staff_sessions",
   ]) {
     sql.exec(
       readFileSync(
@@ -704,6 +705,33 @@ test("Engångskoden gäller en gång. Endast aktiva sessioner ser säljplatser",
   );
 });
 
+test("En komplett CMS-sparning bevarar kod och session tills e-post eller roll ändras", async (t) => {
+  const { sql, code, call } = setup(t);
+  const { cookie } = await call(login(await code()));
+  sql.exec("UPDATE price_picker_sessions SET requested_at = 0");
+  const nextCode = await code();
+  sql.exec(`UPDATE price_picker_staff SET title='Nytt namn', phone='0739876543',
+    email='Test@example.invalid', role='Säljare' WHERE id=1`);
+  const { identity } = (await call(null, { cookie })).data;
+  assert.equal(identity.name, "Nytt namn");
+  assert.equal(identity.phone, "073-987 65 43");
+  const next = await call(login(nextCode));
+  sql.exec(
+    "UPDATE price_picker_staff SET email='new@example.invalid' WHERE id=1",
+  );
+  assert.equal(
+    sql.prepare("SELECT count(*) AS n FROM price_picker_sessions").get().n,
+    0,
+  );
+  sql.exec(
+    "UPDATE price_picker_staff SET email='Test@example.invalid' WHERE id=1",
+  );
+  assert.equal(
+    (await call(null, { cookie: next.cookie })).data.identity.role,
+    "customer",
+  );
+});
+
 test("CMS tillåter en roll per adress och återkallar åtkomst vid rollbyte och borttagning", async (t) => {
   const { sql, code, call } = setup(t);
   assert.throws(
@@ -747,6 +775,24 @@ test("Migrerade prisnivåer bevarar standardpris, specialpris och saknade längd
     )
     .get();
   assert.deepEqual(JSON.parse(rates), { len10: 80, len20: null });
+});
+
+test("Butiks-TV använder standardpris även när importen saknar alla specialpriser", async (t) => {
+  const { call, sql, code } = setup(t);
+  const body = {
+    flow: "butikstv",
+    ids: ["a"],
+    selection: { start: "2090-01-01", seconds: 10, months: 1 },
+  };
+  sql.exec("DELETE FROM price_picker_prices WHERE category='specialPrices'");
+  assert.equal((await call(body, {}, quote)).data.total, 100);
+  const { cookie } = await call(login(await code()));
+  assert.equal(
+    (await call({ ...body, ids: ["b"] }, { cookie }, quote)).data.total,
+    100,
+  );
+  sql.exec("DELETE FROM price_picker_prices WHERE category='standardPrices'");
+  await assert.rejects(call(body, {}, quote), { statusCode: 400 });
 });
 
 test("Rikspaketet kräver hela den synliga kedjan även med filtrerade databasfrågor", async (t) => {
@@ -1103,6 +1149,67 @@ test("Offert är knuten till säljare, ursprungsval och slutdatum. Kundvyn sakna
   sql.exec("UPDATE price_picker_offers SET expires_at=1");
   await assert.rejects(call(read, {}, campaign), { statusCode: 410 });
 });
+
+test("Offertens synliga delpriser är låsta även om totalsumman är oförändrad", async (t) => {
+  const { call, sql, code, messages } = setup(t);
+  sql.exec(`
+    UPDATE price_picker_staff SET role='Administratör' WHERE id=1;
+    INSERT INTO price_picker_locations VALUES
+      ('storbild','golf',1,'Klubbhuset','',0,0,'{"mediaType":"golftv"}');
+    INSERT INTO price_picker_prices VALUES ('storbild','golfTvMonthly','1','54');
+  `);
+  const { cookie } = await call(login(await code()));
+  const body = {
+    ...proposal,
+    action: "offer",
+    until,
+    ids: ["led", "golf"],
+    selection: { ...proposal.selection, months: 1 },
+    expectedTotal: 102,
+  };
+  const { data: offer } = await call(body, { cookie }, campaign);
+  const read = { action: "openOffer", token: offer.token };
+  const view = (await call(read, {}, campaign)).data;
+  assert.match(view.document, /Sändningstid Storbild LED · 46 kr/);
+  assert.match(view.document, /Sändningstid Inomhusskärm · 54 kr/);
+  const { data: fixed } = await call(
+    { ...body, selection: { ...body.selection, customTotal: 102 } },
+    { cookie },
+    campaign,
+  );
+  assert.doesNotMatch(fixed.document, /Sändningstid/);
+  sql.exec(`
+    UPDATE price_picker_prices SET rates='30' WHERE rate_card='borasLedWeekly';
+    UPDATE price_picker_prices SET rates='40' WHERE rate_card='golfTvMonthly';
+  `);
+  const updated = (await call(body, { cookie }, quote)).data;
+  assert.equal(updated.total, view.total);
+  assert.equal(updated.storbild_led, 60);
+  const sent = messages.length;
+  await assert.rejects(call(read, {}, campaign), { statusCode: 409 });
+  await assert.rejects(
+    call(
+      { ...read, action: "emailOffer", email: contact.email },
+      { cookie },
+      campaign,
+    ),
+    { statusCode: 409 },
+  );
+  await assert.rejects(
+    call(
+      { offerToken: offer.token, contact, expectedTotal: view.total },
+      {},
+      booking,
+    ),
+    { statusCode: 409 },
+  );
+  assert.equal(messages.length, sent);
+  assert.equal(
+    (await call({ ...read, token: fixed.token }, {}, campaign)).data.document,
+    fixed.document,
+  );
+});
+
 test("Ändrade skärmkrav stoppar öppning, utskick och bokning även med oförändrat pris", async (t) => {
   const { call, sql, code, messages } = setup(t);
   const { cookie } = await call(login(await code()));
@@ -1147,6 +1254,40 @@ test("Ändrade skärmkrav stoppar öppning, utskick och bokning även med oför�
   assert.equal(messages.length, sent);
 });
 
+function offerEvent() {
+  const req = { headers: {} };
+  return h3.createEvent(req, new ServerResponse(req));
+}
+
+test("En tidigare offert med hash utan delpriser kan fortfarande öppnas och kontrolleras", async (t) => {
+  const { call, sql, code } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const { data: offer } = await call(
+    { ...proposal, action: "offer", until },
+    { cookie },
+    campaign,
+  );
+  const row = sql.prepare("SELECT sealed FROM price_picker_offers").get();
+  const saved = await unsealPickerData(
+    offerEvent(),
+    config,
+    "offer",
+    row.sealed,
+  );
+  delete saved.termsHashVersion;
+  // Hash för samma testoffert före införandet av separata mediepriser i kontrollen.
+  saved.termsHash =
+    "7d8907a80cd1e50bd85323bb41558d9709b3c086b570878420835bf698ad8855";
+  const sealed = await sealPickerData(offerEvent(), config, "offer", saved);
+  sql.prepare("UPDATE price_picker_offers SET sealed=?").run(sealed);
+  const read = { action: "openOffer", token: offer.token };
+  assert.equal((await call(read, {}, campaign)).data.document, offer.document);
+  sql.exec(
+    "UPDATE price_picker_locations SET details=json_set(details,'$.loopSeconds',120) WHERE id='led'",
+  );
+  await assert.rejects(call(read, {}, campaign), { statusCode: 409 });
+});
+
 test("Äldre offertformat går att öppna tills skärmen byter från film till stillbild", async (t) => {
   const { call, sql, code } = setup(t);
   const { cookie } = await call(login(await code()));
@@ -1157,13 +1298,15 @@ test("Äldre offertformat går att öppna tills skärmen byter från film till s
     { cookie },
     campaign,
   );
-  const event = () => {
-    const req = { headers: {} };
-    return h3.createEvent(req, new ServerResponse(req));
-  };
   const row = sql.prepare("SELECT sealed FROM price_picker_offers").get();
-  const saved = await unsealPickerData(event(), config, "offer", row.sealed);
+  const saved = await unsealPickerData(
+    offerEvent(),
+    config,
+    "offer",
+    row.sealed,
+  );
   delete saved.termsHash;
+  delete saved.termsHashVersion;
   saved.text = [
     "1 plats · 1 skärm",
     "Storbild · 2090-01-01 – 2090-01-14",
@@ -1180,7 +1323,7 @@ test("Äldre offertformat går att öppna tills skärmen byter från film till s
     "led · Storbild · 1 skärm · 10 s · MP4, 10 sek · Hel visningsandel · 2090-01-01 – 2090-01-14",
   ]) {
     saved.document = offer.document.replace(/^led · .*$/m, line);
-    const sealed = await sealPickerData(event(), config, "offer", saved);
+    const sealed = await sealPickerData(offerEvent(), config, "offer", saved);
     sql.prepare("UPDATE price_picker_offers SET sealed=?").run(sealed);
     assert.equal((await read()).data.document, saved.document);
     sql.exec(

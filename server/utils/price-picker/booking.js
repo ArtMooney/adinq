@@ -102,6 +102,7 @@ export async function reserveRequest(db, config, ip, orgNr, total, limit = 3) {
 
 function requestText(contact, request, summary) {
   const { stores, quote, identity, binding } = request;
+  const totals = new Map(quote.items?.map((row) => [row.id, row.total]));
   return [
     binding
       ? "Beställning · Villkor och firmateckningsbehörighet bekräftade " +
@@ -120,9 +121,7 @@ function requestText(contact, request, summary) {
     "",
     summary,
     ...stores.map((s) =>
-      [s.id, s.name, quote.items?.find((i) => i.id === s.id)?.total]
-        .filter((x) => x != null)
-        .join(" · "),
+      [s.id, s.name, totals.get(s.id)].filter((x) => x != null).join(" · "),
     ),
     "",
     contact.popularName,

@@ -55,12 +55,19 @@ npm run postinstall      # Runs nuxt prepare (executed automatically after npm i
 
 ```bash
 npm run db:generate          # Generate Drizzle migrations from the schema
+npm run db:check             # Verify production schema and migration history without writing
+npm run db:check:local       # Verify local D1 and list pending migrations
+npm run db:check:dev         # Verify the separate DEV database
 npm run db:migrate           # Run migrations against REMOTE (production)
 npm run db:migrate:local     # Run migrations against the LOCAL D1 database
 npm run db:migrate:dev       # Run migrations against the DEV database
 npm run db:studio            # Open Drizzle Studio (remote)
 npm run db:studio:local      # Open Drizzle Studio (local)
 ```
+
+Use the npm migration commands so Drizzle records the SQL it applies. Commit
+each numbered SQL file with its snapshot and `migrations/meta/_journal.json`.
+The check commands exit nonzero for pending migrations or a mismatch.
 
 ### Database Backup & Sync
 

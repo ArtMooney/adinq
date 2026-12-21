@@ -30,6 +30,7 @@ import {
   shareText,
 } from "../shared/price-picker/schedule.js";
 import {
+  campaignPeriodText,
   campaignText,
   offerDocument,
   bookingText,
@@ -1269,6 +1270,28 @@ test("Lediga dagar i Willys påverkar inte priset. Datum måste vara unika och v
     );
   }
 });
+
+test("Periodtexten visar Willys valda dagar en gång och behåller vanliga datumintervall", () => {
+  const stores = [
+    { ...tv, chain: "Willys" },
+    { ...tv, id: "b", chain: "Willys" },
+  ];
+  const start = "2030-01-01";
+  const dates = [start, "2030-01-05", "2030-01-13"];
+  const periods = campaignPeriods(stores, {
+    start,
+    willysDays: dates.length,
+    willysDates: dates,
+  });
+  assert.deepEqual(periods.map(campaignPeriodText), [
+    "Willys rikspaket · 2030-01-01 – 2030-01-13\nValda dagar · 2030-01-01, 2030-01-05, 2030-01-13",
+  ]);
+  assert.deepEqual(
+    campaignPeriods(stores, { start, months: 1 }).map(campaignPeriodText),
+    ["Butiks-TV · 2030-01-01 – 2030-01-31"],
+  );
+});
+
 test("Förifylld visningsandel med två decimaler har samma pris som hel andel", () => {
   const screen = { ...led, spotLength: 15, loopSeconds: 180 };
   const percent = fullSharePercent(screen);

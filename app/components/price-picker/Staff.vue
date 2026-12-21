@@ -189,7 +189,7 @@
           :id="store.id"
           :selection="selection"
         />
-        <template v-else-if="!willys">
+        <template v-else-if="!willys && store.mediaType !== 'storbild_offert'">
           <label class="mb-0 text-xs"
             >Prisbas
             <select

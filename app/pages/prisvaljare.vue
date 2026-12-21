@@ -959,6 +959,7 @@ import { companyFields } from "#shared/price-picker/contact.js";
 import { termsText } from "#shared/price-picker/terms.js";
 import {
   bookingText,
+  campaignPeriodText,
   campaignText,
   offerDocument,
 } from "#shared/price-picker/document.js";
@@ -1563,7 +1564,7 @@ export default {
             .filter(Boolean)
             .join(" · "),
           this.tv ? "Filmlängd " + this.period.seconds + " s" : null,
-          ...q.periods.map((p) => p.label + " · " + p.start + " – " + p.end),
+          ...q.periods.map(campaignPeriodText),
           ...lines,
           ...this.payload.selection.materials.map(
             (m) =>

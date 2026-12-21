@@ -50,6 +50,44 @@ and preview bindings in `wrangler.toml` use separate counters. Requests over
 the limit receive HTTP 429 with `Retry-After: 60`. The price picker's stricter
 limits on submissions and login attempts still apply.
 
+## Database setup
+
+Use the npm commands below for each database. The commands without a suffix
+target **production**, which shares its database with previews. Configure the
+Cloudflare account, database ID and token in `.env` for remote access. The
+`:dev` commands need a separate `NUXT_CLOUDFLARE_DATABASE_ID_DEV`.
+
+| Target | Check only | Apply pending migrations |
+| --- | --- | --- |
+| Local D1 | `npm run db:check:local` | `npm run db:migrate:local` |
+| Development D1 | `npm run db:check:dev` | `npm run db:migrate:dev` |
+| Production D1 | `npm run db:check` | `npm run db:migrate` |
+
+For a fresh local checkout, initialize the D1 file with
+`npx wrangler d1 execute adinq --local --command="SELECT 1"`. Then run
+`npm run db:migrate:local`. Import the site content and price catalog separately.
+
+1. Edit `server/db/schema.ts` and run `npm run db:generate`. Use
+   `npm run db:generate -- --custom --name=your_change` for custom SQL such as triggers.
+2. Commit the numbered SQL file, the matching snapshot and `migrations/meta/_journal.json`
+   together. Keep applied SQL files unchanged. Drizzle checksums depend on the exact bytes.
+3. Check and apply locally, run `node --test tests/*.test.js`, then review the
+   pending list for the target database before applying it there.
+
+The check reads the target's schema and Drizzle history and compares them with
+the recorded SQL replayed in memory. It exits with status 1 when migrations
+are pending or verification fails. Both commands also test the pending SQL
+in memory. The apply command runs Drizzle for pending files and checks the
+result again. A history gap, a changed checksum or a schema mismatch stops
+the command before it changes the target database.
+
+Running numbered SQL files directly with Wrangler bypasses
+`__drizzle_migrations`. If an older database has manual changes, compare its
+schema and data with the corresponding SQL before reconciling its own history.
+In particular, verify the copied price and occupancy data before retiring the
+legacy snapshots in `0009`. The data sync commands exclude migration history
+because each database tracks its own schema.
+
 ## CMS
 
 The site imports [framecore-cms](https://github.com/ArtMooney/framecore-cms),
@@ -87,9 +125,8 @@ site requires a valid recipient before sending an unsubscribe request.
 
 ### CMS authentication limits
 
-Before deploying 0.5.0 or later, apply [0017_cms_auth_attempts.sql](./migrations/0017_cms_auth_attempts.sql)
-once per database where the table is missing. For local development, run
-`npx wrangler d1 execute adinq --local --file=migrations/0017_cms_auth_attempts.sql`.
+Before deploying 0.5.0 or later, use the [database setup](#database-setup)
+commands to apply [0017_cms_auth_attempts.sql](./migrations/0017_cms_auth_attempts.sql).
 Preview and production share the same remote database and CMS counters.
 Keep `schema.cmsAuthAttempts` out of `cmsTables`.
 
@@ -152,36 +189,8 @@ links, offers, drafts, profiles and copy tokens. Future CMS key changes
 leave picker data intact. Rotating the picker key invalidates data issued
 with its previous value.
 
-### Database setup
+### Price picker migration notes
 
-Apply only missing migrations **once**, in order, to an existing ADinQ database.
-Use Wrangler directly because the repository lacks the earlier Drizzle SQL
-files. Check the actual tables first. Manual SQL migrations do not update
-`__drizzle_migrations`. If `price_picker_prices` exists, verify the other four
-tables below before proceeding and skip `0008` if it is already complete.
-
-These commands target the local database. Before applying `0009`, verify the
-copied data and ensure all active deployments use the five tables below.
-Skip `0009` if both legacy tables are already gone.
-
-```sh
-npx wrangler d1 execute adinq --local --file=migrations/0006_price_picker.sql
-npx wrangler d1 execute adinq --local --file=migrations/0007_price_picker_images.sql
-npx wrangler d1 execute adinq --local --file=migrations/0008_price_picker_tables.sql
-npx wrangler d1 execute adinq --local --file=migrations/0009_remove_price_picker_snapshots.sql
-npx wrangler d1 execute adinq --local --file=migrations/0010_price_picker_offers.sql
-npx wrangler d1 execute adinq --local --file=migrations/0011_price_picker_booking_settings.sql
-npx wrangler d1 execute adinq --local --file=migrations/0012_price_picker_history_weeks.sql
-npx wrangler d1 execute adinq --local --file=migrations/0013_price_picker_staff_phone.sql
-# Apply the CMS and settings migrations 0014–0018 described above first.
-npx wrangler d1 execute adinq --local --file=migrations/0019_price_picker_cleanup_indexes.sql
-```
-
-For production, replace `--local` with `--remote` only for migrations that have
-not yet run. Preview and production currently share the same D1 database.
-Check the target database before deploying. Migration `0010` adds only
-`price_picker_offers` and `price_picker_sign_history`. It can run independently
-of older deployments after checking that both tables are missing.
 Apply migration `0011` before deploying this version. It adds `booking_mode`
 and `partner_email` to `price_picker_settings`. Existing rows default to
 non-binding enquiries with partner email disabled.
@@ -190,6 +199,9 @@ fixed totals. Existing entries keep their unknown duration.
 Apply migration `0013` before deploying the staff phone field. It copies the
 phone number from `medarbetare` once if exactly one email matches, ignoring
 case. Subsequent edits to `medarbetare` do not affect the price picker.
+Migration `0020` updates the staff trigger so that saving a name or phone
+number preserves active sessions and pending login codes. Changing the email
+address or role, or deleting the account, still revokes both.
 
 Large-screen records in `price_picker_locations.details` can include
 `broadcastHours` and `minViewsPerScreen`. Only staff see `fromPrice` with
@@ -377,7 +389,9 @@ the contact step, preview the document, then copy
 its link, print it or send it through Mailgun. Editing creates a new offer.
 Existing offers keep their original expiry. The server checks the issuer's
 role, selected locations, pricing, deadline and materials when opening,
-emailing or submitting an offer. It rejects changed totals or terms.
+emailing or submitting an offer. It rejects changed totals or terms. New
+offers also lock the displayed airtime amounts for each medium. Older links
+keep their original checks.
 
 The customer URL uses a random reference in the fragment. D1 stores a hash
 and a sealed offer. Anyone with the link can see the customer-facing document,

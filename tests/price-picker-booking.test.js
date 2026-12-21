@@ -215,6 +215,27 @@ test("Svar på kvittot går till ADinQ-säljaren och svar på interna kopior til
   );
 });
 
+test("Bokningen kopplar omordnade priser och scheman till rätt plats", async (t) => {
+  const { request, messages } = setup(t);
+  request.identity = { role: "sales", email: "seller@example.invalid" };
+  request.stores = [
+    { id: "a", mediaType: "butikstv", name: "Torget" },
+    { id: "b", mediaType: "butikstv", name: "Hamnen" },
+  ];
+  request.quote.items = [
+    { id: "b", schedule: "Fre", activeDays: 4, total: 15 },
+    { id: "a", schedule: "Mån", activeDays: 4, total: 0 },
+  ];
+  await sendBooking(request);
+  const internal = messages[0].get("text");
+  assert.match(internal, /Torget · Mån · 4 dagar\nHamnen · Fre · 4 dagar/);
+  assert.match(internal, /a · Torget · 0\nb · Hamnen · 15/);
+  assert.doesNotMatch(
+    messages[1].get("text"),
+    /a · Torget · 0|b · Hamnen · 15/,
+  );
+});
+
 test("Bokningsmejl och kvitto anger rätt grundperiod mellan andra skyltars delperioder", async (t) => {
   const periods = [
     { start: "2030-01-01", end: "2030-01-28" },

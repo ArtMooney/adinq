@@ -113,16 +113,10 @@ function tvPrices(stores, pricing, selection, role, slice) {
     );
     const rule = store.priceRule || "Standard";
     const key = `m${tier}`;
-    const special = pricing.specialPrices[rule]?.[key];
-    check(
-      special || pricing.standardPrices[key],
-      "Prisbasen saknas för den valda perioden.",
-    );
-    const price = durationPrice(
-      special ?? pricing.standardPrices[key],
-      seconds,
-      step,
-    );
+    const special = pricing.specialPrices?.[rule]?.[key];
+    const rates = special ?? pricing.standardPrices?.[key];
+    check(rates, "Prisbasen saknas för den valda perioden.");
+    const price = durationPrice(rates, seconds, step);
     const markup = pricing.priceRuleMarkups[rule] ?? 0;
     let basePrice = special ? price : roundTo(price * (1 + markup), step);
     const adj = pricing.butiksTvAdjustments[rule];
