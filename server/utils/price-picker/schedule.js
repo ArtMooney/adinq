@@ -1,5 +1,6 @@
 import {
   activePlan,
+  epoch,
   maxCampaignDays,
   rangeFor,
   monthsBetween,
@@ -53,16 +54,22 @@ export function validateOptions(stores, s, role) {
   }
   // LED and indoor screens can rotate together but use different price tables.
   const rotations = new Map();
-  for (const cfg of Object.values(s.schedules ?? {}))
+  for (const [id, cfg] of Object.entries(s.schedules ?? {}))
     if (cfg.mode === "rotation") {
       check(
         cfg.annualTier === undefined || typeof cfg.annualTier === "boolean",
       );
+      const start = epoch(rangeFor(byId.get(id).mediaType, s).start);
       const g = rotations.get(cfg.group) ?? {
+        start,
         every: cfg.every,
         offsets: new Set(),
       };
       check(g.every === cfg.every && !g.offsets.has(cfg.offset));
+      check(
+        (start - g.start) % g.every === 0,
+        "Välj samma startdatum för LED och inomhusskärmar eller flytta starten med hela varv i dagväxlingen.",
+      );
       g.offsets.add(cfg.offset);
       rotations.set(cfg.group, g);
     }
@@ -99,72 +106,97 @@ export function validateOptions(stores, s, role) {
     check(stores.some((x) => x.mediaType.startsWith("storbild_")));
 }
 
-// Perioder som överlappar får gemensam mängdrabatt. En rotationsgrupp
-// använder en plats i prisstegen, fördelad efter antalet aktiva dagar.
+// Samla dagar med samma aktiva delperioder så att t.ex. ett återkommande
+// veckoschema bara behöver prissättas en gång per kombination av platser.
+function concurrentPeriods(entries, tv, first, last) {
+  const calendar = Array.from({ length: last - first + 1 }, () => []);
+  const continuous = [];
+  const spans = [];
+  for (const entry of entries) {
+    const { plan } = entry;
+    for (const [a, b] of plan.intervals) {
+      const days = b - a + 1;
+      // Behåll platsens hela månadspris även när andra platser börjar
+      // eller slutar mitt i månaden. Fördela det först efter rangordning.
+      const units = !tv
+        ? days / 7
+        : !entry.custom || (plan.intervals.length === 1 && days <= 366)
+          ? tvDays(days).months
+          : monthsBetween(a, b);
+      entry.units += units;
+      const index = spans.length;
+      spans.push({ entry, days, units });
+      if (!plan.active && a === first && b === last) {
+        // Platser som alltid visas behöver inte kopieras till varje dag.
+        continuous.push(index);
+      } else if (plan.active) {
+        for (const day of plan.active) calendar[day - first].push(index);
+      } else {
+        for (let day = a; day <= b; day++) calendar[day - first].push(index);
+      }
+    }
+  }
+  const groups = new Map();
+  for (const indices of calendar) {
+    if (!indices.length && !continuous.length) continue;
+    const key = indices.join(",");
+    if (!groups.has(key))
+      groups.set(key, {
+        active: [...continuous, ...indices].map((i) => spans[i]),
+        count: 0,
+      });
+    groups.get(key).count++;
+  }
+  return groups.values();
+}
+
 export function priceScheduled(stores, s, priceSlice) {
   const entries = stores.map((store) => {
-    const plan = activePlan(
-      rangeFor(store.mediaType, s),
-      s.schedules[store.id],
-    );
-    return { store, plan, total: 0, gross: 0, units: 0 };
+    const config = s.schedules[store.id];
+    const plan = activePlan(rangeFor(store.mediaType, s), config);
+    const custom = config?.mode === "periods";
+    return { store, plan, custom, total: 0, gross: 0, units: 0 };
   });
   const byId = new Map(entries.map((e) => [e.store.id, e]));
-  // Vanliga scheman påverkar andelen aktiva dagar, inte kampanjens prisnivå.
-  if (!stores.some((store) => s.schedules[store.id]?.mode === "periods")) {
-    const lines = priceSlice(stores, { byId }).map((line) => {
-      const { plan } = byId.get(line.store.id);
-      return {
-        ...line,
-        gross: line.gross * plan.ratio,
-        total: line.total * plan.ratio,
-        unitPrice: Math.round(line.unitPrice * plan.ratio),
-        activeDays: plan.count,
-        schedule: plan.label,
-      };
-    });
-    return { lines };
-  }
   const intervals = entries.flatMap((e) => e.plan.intervals);
   const union = mergeIntervals(intervals);
+  const first = union[0][0],
+    last = union.at(-1)[1];
   check(
-    union.at(-1)[1] - union[0][0] < maxCampaignDays,
+    last - first < maxCampaignDays,
     "Delperioderna omfattar för många dagar.",
   );
-  const days = intervalDays(union);
-  const points = [...new Set(intervals.flatMap(([a, b]) => [a, b + 1]))].sort(
-    (a, b) => a - b,
-  );
   const tv = stores[0].mediaType === "butikstv";
-  const period = tv ? tvDays(days) : null;
-  // Använd samma månadsregel som vid ett vanligt slutdatum. Bevara hela
-  // kalendermånader vid fleråriga scheman och när platser avlöser varandra.
-  const singleMonths =
-    points.length === 2 && days <= 366 ? period?.months : undefined;
-  const months = tv ? (singleMonths ?? intervalMonths(union)) : undefined;
-  const tier = period?.tier ?? days / 7;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1],
-      b = points[i] - 1;
-    const active = entries.filter((e) =>
-      e.plan.intervals.some(([from, to]) => a >= from && b <= to),
+  const days = intervalDays(union);
+  const tier = tv ? tvDays(days).tier : days / 7;
+  const months =
+    tv && entries.some((entry) => entry.custom)
+      ? days <= 366 && intervals.some(([a, b]) => a === first && b === last)
+        ? tvDays(days).months
+        : intervalMonths(union)
+      : undefined;
+
+  for (const { active, count } of concurrentPeriods(entries, tv, first, last)) {
+    // Hela rotationsgruppen bestämmer platsens rang, men endast den
+    // medlem som visas de aktuella dagarna debiteras.
+    const selected = new Set(active.map(({ entry }) => entry));
+    const rotations = new Set(
+      active.map(({ entry }) => entry.plan.group).filter(Boolean),
     );
-    if (!active.length) continue;
-    const units = tv ? (singleMonths ?? monthsBetween(a, b)) : (b - a + 1) / 7;
+    // Behåll katalogordningen när flera LED-skärmar har samma vikt.
+    const ranked = entries.filter(
+      (e) => selected.has(e) || rotations.has(e.plan.group),
+    );
     const lines = priceSlice(
-      active.map((e) => e.store),
-      {
-        byId,
-        units,
-        tier,
-      },
+      ranked.map((e) => e.store),
+      { byId, units: 1, tier },
     );
-    for (const line of lines) {
-      const entry = byId.get(line.store.id);
+    const rates = new Map(lines.map((line) => [line.store.id, line]));
+    for (const { entry, days, units } of active) {
+      const line = rates.get(entry.store.id);
       entry.line = line;
-      entry.gross += line.gross * entry.plan.ratio;
-      entry.total += line.total * entry.plan.ratio;
-      entry.units += units;
+      entry.gross += (line.gross * units * count) / days;
+      entry.total += (line.total * units * count) / days;
     }
   }
   const lines = entries.map(({ line, total, gross, plan, units }) => ({

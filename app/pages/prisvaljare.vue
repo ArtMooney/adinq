@@ -1365,9 +1365,7 @@ export default {
   watch: {
     payload: {
       handler() {
-        this.contactForm.accepted = false;
-        this.contactForm.authorized = false;
-        this.contactForm.terms = false;
+        this.clearConsent();
         this.refreshQuote();
       },
     },
@@ -2094,6 +2092,11 @@ export default {
         }
       }, 180);
     },
+    clearConsent() {
+      this.contactForm.accepted = false;
+      this.contactForm.authorized = false;
+      this.contactForm.terms = false;
+    },
     go(index) {
       if (index === 2 && this.step === 1 && !this.materialVisited) {
         this.materialVisited = true;
@@ -2106,9 +2109,7 @@ export default {
       }
       if (index !== 3) {
         this.contactForm.challenge = "";
-        this.contactForm.accepted = false;
-        this.contactForm.authorized = false;
-        this.contactForm.terms = false;
+        this.clearConsent();
       }
       this.step = index;
       this.$refs.wizard.scrollIntoView({ block: "start" });
@@ -2139,7 +2140,10 @@ export default {
         window.scrollTo(0, 0);
       } catch (error) {
         if (error.status === 401 && this.staff) return this.loadCatalog();
-        if (error.status === 409) this.refreshQuote();
+        if (error.status === 409) {
+          this.clearConsent();
+          this.refreshQuote();
+        }
         this.sendError = [400, 409, 429, 502, 503].includes(error.status)
           ? error.data.message
           : "Förfrågan kunde inte skickas. Försök igen om en stund.";

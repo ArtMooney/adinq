@@ -1109,6 +1109,102 @@ test("Dagväxling räknas som en plats och perioder utan överlapp får ingen sa
     71,
   );
 });
+test("En annan plats som sänder en del av månaden ändrar inte den första platsens månadspris", () => {
+  const cards = {
+    ...pricing,
+    standardPrices: { m1: { len10: 10000 } },
+    multiStoreDiscounts: { nonProv: [0, 0, 0] },
+  };
+  for (const month of ["2030-01", "2030-02", "2028-02"]) {
+    const start = month + "-01";
+    const end = campaignPeriods([tv], { start, months: 1 })[0].end;
+    for (const a of [
+      undefined,
+      { mode: "periods", periods: [{ start, end }] },
+    ]) {
+      const schedules = {
+        ...(a ? { a } : {}),
+        x: {
+          mode: "periods",
+          periods: [{ start: month + "-08", end: month + "-14" }],
+        },
+      };
+      const result = quote(
+        [tv, { ...tv, id: "x" }],
+        { start, schedules },
+        "sales",
+        { pricing: cards },
+      );
+      assert.equal(result.items[0].total, 10000, month);
+      assert.equal(result.scheduledMonths, 1);
+    }
+  }
+});
+
+test("Mängdrabatt gäller bara samtidiga LED-dagar oavsett hur schemat anges", () => {
+  const start = "2030-01-01";
+  const date = (n) => campaignEnd(start, n);
+  const periods = (a, b) => ({
+    mode: "periods",
+    periods: [{ start: date(a), end: date(b) }],
+  });
+  const dates = (a, b) => ({
+    mode: "dates",
+    dates: Array.from({ length: b - a + 1 }, (_, i) => date(a + i)),
+  });
+  const cards = {
+    ...pricing,
+    storbild: { eskilstunaLedWeekly: { 1: [700, 1200] } },
+  };
+  const price = (b, x) =>
+    quote(
+      [led, { ...led, id: "x" }],
+      { start, weeks: 2, schedules: { b, x } },
+      "sales",
+      { pricing: cards },
+    ).total;
+  for (const first of [periods, dates]) {
+    for (const second of [periods, dates]) {
+      assert.equal(price(first(1, 7), second(8, 14)), 1400);
+      assert.equal(price(first(1, 7), second(1, 7)), 1200);
+      assert.equal(
+        price(first(1, 7), second(5, 11)),
+        Math.round(1400 - (200 * 3) / 7),
+      );
+    }
+  }
+  const alternate = { mode: "interval", every: 2, offset: 0 };
+  assert.equal(price(alternate, { ...alternate, offset: 1 }), 1400);
+  assert.equal(
+    price(periods(1, 7), { mode: "weekdays", weekdays: [2, 3, 4] }),
+    Math.round(1300 - (200 * 3) / 7),
+  );
+});
+
+test("Dagväxling behåller sin gemensamma rang när en annan plats tillkommer", () => {
+  const start = "2030-01-01";
+  const stores = [led, { ...led, id: "x" }, { ...led, id: "y" }];
+  // Den dubbla visningsandelen ger gruppen första plats även när x visas.
+  const selection = { start, weeks: 2, tierWeeks: 1, shares: { b: "double" } };
+  const schedules = distributeSchedules(
+    stores.slice(0, 2),
+    selection,
+    "rotation",
+  );
+  schedules.y = { mode: "dates", dates: [start, "2030-01-02"] };
+  const cards = {
+    ...pricing,
+    storbild: { eskilstunaLedWeekly: { 1: [700, 1120] } },
+  };
+  const result = quote(stores, { ...selection, schedules }, "sales", {
+    pricing: cards,
+  });
+  assert.deepEqual(
+    result.items.map((row) => row.total),
+    [1400, 700, 120],
+  );
+});
+
 test("Veckodagar, kalender och intervall räknar bara aktiva dagar", () => {
   const start = "2030-01-01";
   for (const cfg of [
@@ -1629,6 +1725,16 @@ test("LED och inomhusskärm kan turas om med var sin årsbas", () => {
   selection.schedules.g.offset = 0;
   assert.throws(() => quote([led, indoor], selection, "admin"), RangeError);
 });
+test("En blandad dagväxling måste behålla takten även när startdatum ändras", () => {
+  const stores = [led, { id: "g", mediaType: "golftv" }];
+  const selection = { start: "2030-01-01", weeks: 1, months: 1 };
+  const schedules = distributeSchedules(stores, selection, "rotation");
+  const calculate = (indoorStart) =>
+    quote(stores, { ...selection, indoorStart, schedules }, "sales");
+  assert.doesNotThrow(() => calculate("2030-01-03"));
+  assert.throws(() => calculate("2030-01-02"), /dagväxling/);
+});
+
 test("Nollpris på en offertskylt behandlas som väntande pris, oavsett prisfält", () => {
   for (const field of ["signTotals", "unitPrices"]) {
     const q = quote([led, offer], { [field]: { d: 0 } }, "admin");
