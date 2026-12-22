@@ -360,7 +360,10 @@
 </template>
 <script>
 import { campaignEnd, periodLength, startField } from "~/utils/pricePicker.js";
-import { maxCampaignDays, tvShare } from "#shared/price-picker/schedule.js";
+import {
+  maxCampaignDays,
+  tvShareRatio,
+} from "#shared/price-picker/schedule.js";
 export default {
   data: () => ({ maxCampaignDays }),
   computed: {
@@ -485,7 +488,7 @@ export default {
           (seconds *
             100 *
             (this.options?.tvSov && seconds > 0
-              ? tvShare({ tvSov: this.options.tvSov, seconds }, this.loop).ratio
+              ? tvShareRatio({ tvSov: this.options.tvSov, seconds }, this.loop)
               : 1)) /
           this.loop
         ).toLocaleString("sv-SE", {

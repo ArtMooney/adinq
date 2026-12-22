@@ -194,7 +194,10 @@ export default defineEventHandler(async (event) => {
         message: "Kontrollera kundens e-postadress.",
       });
     const mail = await deliveryConfig(db, config);
-    await reserve(body.email.toLowerCase(), offer.offerRef);
+    await reserve(
+      body.email.toLowerCase(),
+      `${offer.offerRef}:${offer.offerRevision}`,
+    );
     await requireDelivery(
       mail,
       body.email,

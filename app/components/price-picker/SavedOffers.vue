@@ -46,10 +46,14 @@ import IconClose from "~icons/heroicons/x-mark";
           Uppdatera
         </button>
       </div>
-      <p v-if="busy" role="status" class="mt-3">Hämtar offerter …</p>
+      <p v-if="fetching || busy" role="status" class="mt-3">
+        {{
+          fetching && search ? "Söker i alla offerter …" : "Hämtar offerter …"
+        }}
+      </p>
       <p v-if="error" role="alert" class="mt-3 text-red-300">{{ error }}</p>
       <p
-        v-if="!busy && !error && !filtered.length"
+        v-if="!busy && !fetching && !next && !error && !filtered.length"
         class="py-8 text-center text-neutral-300"
       >
         {{
@@ -149,6 +153,14 @@ import IconClose from "~icons/heroicons/x-mark";
           />
         </li>
       </ul>
+      <button
+        v-if="next && !search"
+        class="secondary mt-3 px-3"
+        :disabled="busy || fetching"
+        @click="loadMore"
+      >
+        Visa fler offerter
+      </button>
     </dialog>
   </div>
 </template>
@@ -163,7 +175,10 @@ export default {
   },
   emits: ["load", "remove", "reload"],
   data: () => ({
-    entries: [],
+    entries: new Map(),
+    generation: 0,
+    fetching: false,
+    next: null,
     search: "",
     error: "",
     busy: false,
@@ -173,7 +188,9 @@ export default {
   computed: {
     filtered() {
       const query = this.search.toLocaleLowerCase("sv-SE");
-      return this.entries.filter((o) =>
+      const entries = [...this.entries.values()];
+      if (!query) return entries;
+      return entries.filter((o) =>
         [o.title, o.company, o.orgNr, o.name, o.ref, o.seller, o.orderRef]
           .join(" ")
           .toLocaleLowerCase("sv-SE")
@@ -181,41 +198,58 @@ export default {
       );
     },
   },
+  watch: {
+    search(value) {
+      if (value && this.next && !this.fetching) return this.loadMore();
+    },
+  },
   methods: {
     open() {
       this.search = "";
       this.$refs.drawer.showModal();
       this.$refs.search.focus();
-      this.refresh();
+      return this.refresh();
     },
-    async run(fn) {
-      if (this.busy) return;
+    async run(fn, state = "busy") {
+      if (this[state]) return;
+      const generation = this.generation;
+      const current = () =>
+        generation === this.generation && this.$refs.drawer?.open;
       this.error = this.copied = this.manual = "";
-      this.busy = true;
+      this[state] = true;
       try {
-        await fn();
+        await fn(current);
       } catch (error) {
+        if (!current()) return;
         if ([401, 403].includes(error.status)) return this.$emit("reload");
         this.error =
           error.data?.message ||
           "Det gick inte att hantera offerten. Försök igen.";
       } finally {
-        this.busy = false;
+        if (generation === this.generation) this[state] = false;
       }
     },
     refresh() {
-      this.run(async () => {
-        this.entries = [];
-        let offset = 0;
+      this.generation++;
+      this.busy = this.fetching = false;
+      this.entries.clear();
+      this.next = null;
+      return this.loadMore();
+    },
+    loadMore() {
+      return this.run(async (current) => {
         do {
           const { offers, next } = await this.request("campaign", {
             action: "listOffers",
-            offset,
+            cursor: this.next,
           });
-          this.entries.push(...offers);
-          offset = next;
-        } while (offset && this.$refs.drawer?.open);
-      });
+          if (!current()) return;
+          for (const offer of offers) this.entries.set(offer.token, offer);
+          this.next = next;
+          // Sökningen sker lokalt eftersom kunduppgifterna är krypterade i D1.
+          if (offers.length && !this.search) break;
+        } while (this.next);
+      }, "fetching");
     },
     async copy(offer) {
       try {
@@ -226,20 +260,28 @@ export default {
       }
     },
     load({ token, revision }) {
-      if (
-        this.hasChanges &&
-        !window.confirm(
-          "Ersätt dina nuvarande val och kunduppgifter med den sparade offerten?",
-        )
-      )
-        return;
-      this.run(async () => {
+      return this.run(async (current) => {
         const offer = await this.request("campaign", {
           action: "loadOffer",
           token,
           revision,
         });
-        if (!this.$refs.drawer?.open) return;
+        if (!current()) return;
+        if (offer.copyReason || this.hasChanges) {
+          const message = [
+            offer.copyReason,
+            offer.copyReason &&
+              `Originalet kostar ${this.money(offer.total)} och kopian ${this.money(offer.copyTotal)}. Originalet och kundlänken ligger kvar oförändrade.`,
+            this.hasChanges &&
+              "Dina nuvarande val och kunduppgifter i formuläret ersätts.",
+            offer.copyReason
+              ? "Öppna en omräknad kopia?"
+              : "Öppna den sparade offerten?",
+          ]
+            .filter(Boolean)
+            .join("\n\n");
+          if (!window.confirm(message)) return;
+        }
         this.$refs.drawer.close();
         this.$emit("load", offer);
       });
@@ -258,7 +300,7 @@ export default {
           revision,
           orderRef,
         });
-        this.entries = this.entries.filter((item) => item.token !== token);
+        this.entries.delete(token);
         this.$emit("remove", token);
       });
     },

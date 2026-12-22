@@ -380,6 +380,7 @@ export function offerSections(
     preliminary = false,
     receipt = false,
     issued,
+    reference,
   },
 ) {
   return {
@@ -390,6 +391,7 @@ export function offerSections(
     // the same contact fields as the original customer-facing text.
     header: {
       ref,
+      ...(receipt && reference ? { reference } : {}),
       issued:
         issued ??
         new Date().toLocaleDateString("sv-SE", {
@@ -408,6 +410,7 @@ export function offerSections(
       seller: [seller.name, seller.phone, seller.email].filter(Boolean),
     },
     details: [
+      receipt && reference ? "Ärendereferens " + reference : "",
       [customer.company, customer.name].filter(Boolean).join(" · "),
       receipt && customer.orgNr ? "Org.nr " + customer.orgNr : "",
       receipt && customer.payment

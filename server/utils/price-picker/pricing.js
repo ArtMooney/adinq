@@ -184,14 +184,18 @@ function tvPrices(stores, pricing, selection, role, slice) {
   });
 }
 
-function willysPrices(stores, butiksTv, pricing, selection, role) {
-  const { willysDays: days, seconds } = selection;
+export function willysStores(butiksTv, selection, role) {
   // En delad kundkampanj ska fortfarande omfatta hela den publika kedjan,
   // även när säljaren arbetar vidare med den i sin egen kalkyl.
   const packageRole = selection.publicWillys === true ? "customer" : role;
-  const eligible = butiksTv.filter(
+  return butiksTv.filter(
     (store) => willysLocation(store) && canAccess(store, packageRole),
   );
+}
+
+function willysPrices(stores, butiksTv, pricing, selection, role) {
+  const { willysDays: days, seconds } = selection;
+  const eligible = willysStores(butiksTv, selection, role);
   const ids = new Set(eligible.map((store) => store.id));
   check(
     pricing.willysRiks?.d1 &&

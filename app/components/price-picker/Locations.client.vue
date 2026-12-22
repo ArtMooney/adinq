@@ -460,6 +460,7 @@ import { hasPosition } from "~/utils/occupancy.js";
 import {
   cityDistances,
   filterLocations,
+  firstSelectedCity,
 } from "~/utils/pricePickerLocations.js";
 
 export default {
@@ -570,10 +571,7 @@ export default {
     changeRadius() {
       if (!this.radius) this.city = "";
       if (this.radius && !this.city) {
-        this.city =
-          this.stores.find(
-            (s) => this.selected.has(s.id) && s.city && hasPosition(s),
-          )?.city || "";
+        this.city = firstSelectedCity(this.stores, this.modelValue);
         if (!this.city) {
           this.$refs.city.focus();
           return;

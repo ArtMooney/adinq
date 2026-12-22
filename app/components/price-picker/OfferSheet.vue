@@ -26,8 +26,9 @@
         </p>
       </div>
       <div v-if="header" class="ml-auto space-y-1 text-right tabular-nums">
-        <p v-if="confirmation">
-          <strong>Referens</strong> {{ confirmation.reference }}
+        <p v-if="confirmation || header.reference">
+          <strong>Referens</strong>
+          {{ confirmation?.reference || header.reference }}
         </p>
         <p v-if="header.ref"><strong>Offertnr</strong> {{ header.ref }}</p>
         <p><strong>Datum</strong> {{ confirmation?.date || header.issued }}</p>

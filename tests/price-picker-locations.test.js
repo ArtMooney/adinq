@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   cityDistances,
   filterLocations,
+  firstSelectedCity,
   quickPackages,
   willysPackage,
 } from "../app/utils/pricePickerLocations.js";
@@ -81,6 +82,12 @@ const stores = [
     mediaType: "storbild_offert",
   },
 ];
+
+test("Radien utgår från den först valda platsen med ort och koordinater", () => {
+  assert.equal(firstSelectedCity(stores, ["c", "a", "b"]), "Byn");
+  assert.equal(firstSelectedCity(stores, ["d", "b", "c"]), "Åby");
+  assert.equal(firstSelectedCity(stores, ["okänd", "d"]), "");
+});
 
 test("Ortsradie utgår från tillgängliga platsers mittpunkt och behåller övriga filter", () => {
   const distances = cityDistances(stores, "Åby");

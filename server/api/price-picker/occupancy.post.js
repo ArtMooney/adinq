@@ -43,7 +43,7 @@ export default defineEventHandler(async (event) => {
     throw error;
   }
 
-  const [[config], [snapshot], candidates, [loop]] = await db.batch([
+  const [[config], [snapshot], candidates, [loop] = []] = await db.batch([
     db
       .select({ channels: settings.channels })
       .from(settings)
@@ -68,7 +68,14 @@ export default defineEventHandler(async (event) => {
       .where(
         and(eq(locations.flow, flow), ids && selectedIds(locations.id, ids)),
       ),
-    db.select().from(rules).where(eq(rules.key, "butiksTvLoopSeconds")),
+    ...(typeof selection.tvSov === "number"
+      ? [
+          db
+            .select({ value: rules.value })
+            .from(rules)
+            .where(eq(rules.key, "butiksTvLoopSeconds")),
+        ]
+      : []),
   ]);
   const channel = flow === "butikstv" ? "Butiks-TV" : "Storbild";
   if (!["Båda", channel].includes(config?.channels))

@@ -2611,6 +2611,102 @@ test("Sparade offerter har privata namn, årsserie, stabil länk och versionssky
   );
 });
 
+test("Offertlistan fortsätter efter samma rad när andra offerter läggs till och tas bort", async (t) => {
+  const { call, sql, code } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const action = async (body) => (await call(body, { cookie }, campaign)).data;
+  const create = () => action({ ...proposal, action: "saveOffer", until });
+  const tokens = new Set();
+  for (let i = 0; i < 53; i++) {
+    if (i === 30) sql.exec("DELETE FROM price_picker_requests");
+    tokens.add((await create()).token);
+  }
+  // Alla har samma tidsstämpel så nästa sida behöver en andra sorteringsnyckel.
+  sql.exec("UPDATE price_picker_offers SET saved_at=100");
+  const list = { action: "listOffers" };
+  const first = await action(list);
+  assert.equal(first.offers.length, 50);
+  assert.equal(first.next.savedAt, 100);
+  for (const offer of first.offers) tokens.delete(offer.token);
+  await create();
+  const remaining = async () => {
+    const page = await action({ ...list, cursor: first.next });
+    assert.equal(page.next, null);
+    assert.equal(page.offers.length, 3);
+    assert.deepEqual(new Set(page.offers.map((o) => o.token)), tokens);
+  };
+  await remaining();
+  for (const { token, revision } of first.offers.slice(-2))
+    await action({ action: "deleteOffer", token, revision });
+  await remaining();
+  assert.equal((await action({ ...list, offset: 0 })).next, 50);
+  await assert.rejects(
+    action({ ...list, cursor: { savedAt: 100, tokenHash: "bad" } }),
+    { statusCode: 400 },
+  );
+});
+
+test("En korrigerad offert kan mejlas direkt, men samma revision spärras fortfarande", async (t) => {
+  const { call, code } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const action = async (body) => (await call(body, { cookie }, campaign)).data;
+  const { token } = await action({ ...proposal, action: "saveOffer", until });
+  const send = (revision) =>
+    action({ action: "emailOffer", token, revision, email: contact.email });
+  await send(1);
+  await assert.rejects(send(1), { statusCode: 429 });
+  await action({
+    ...proposal,
+    action: "updateOffer",
+    token,
+    revision: 1,
+    company: "Rättat AB",
+    until,
+  });
+  await assert.rejects(send(1), { statusCode: 409 });
+  await send(2);
+  await assert.rejects(send(2), { statusCode: 429 });
+});
+
+test("Admins kopia av säljarens rikspaket räknas om med alla valbara butiker", async (t) => {
+  const { call, sql, code, messages } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const original = {
+    action: "saveOffer",
+    flow: "butikstv",
+    ids: ["a", "b"],
+    selection: { start: "2090-01-01", willysDays: 1, seconds: 10 },
+    until,
+    expectedTotal: 12,
+  };
+  const {
+    data: { token, revision },
+  } = await call(original, { cookie }, campaign);
+  const load = { action: "loadOffer", token, revision };
+  sql.exec(
+    "INSERT INTO price_picker_staff(title,email,role) VALUES ('Admin','admin@example.invalid','Administratör')",
+  );
+  const email = "admin@example.invalid";
+  await call({ action: "request", email });
+  const adminCode = messages
+    .at(-1)
+    .get("text")
+    .match(/\b[a-f0-9]{12}\b/)[0];
+  const admin = await call({ action: "login", email, code: adminCode });
+  const headers = { cookie: admin.cookie };
+  const { data: copy } = await call(load, headers, campaign);
+  assert.match(copy.copyReason, /Willys/);
+  assert.equal(copy.own, false);
+  assert.equal(copy.token, undefined);
+  assert.deepEqual(copy.ids, ["a", "b", "c"]);
+  assert.equal(copy.copyTotal, (await call(copy, headers, quote)).data.total);
+  await assert.rejects(call(original, headers, quote), { statusCode: 400 });
+  const { data: saved } = await call(load, { cookie }, campaign);
+  assert.equal(saved.own, true);
+  assert.deepEqual(saved.ids, original.ids);
+  assert.equal(saved.copyReason, undefined);
+});
+
 test("Fastpriser i D1 inkluderar ljud, följer CMS-fönstret och skyddar redan skickade offerter", async (t) => {
   const { call, sql, code } = setup(t);
   // Använd bara små, påhittade belopp i testkatalogen.
@@ -2692,6 +2788,25 @@ test("Fastpriser i D1 inkluderar ljud, följer CMS-fönstret och skyddar redan s
       campaign,
     );
     assert.equal(view.total, monthly * months);
+    const { data: copy } = await call(
+      { action: "loadOffer", token: offer.token, revision: offer.revision },
+      { cookie },
+      campaign,
+    );
+    assert.match(copy.copyReason, /utan kampanjen/);
+    assert.equal(copy.own, false);
+    assert.equal(copy.token, undefined);
+    assert.equal(copy.selection.campaignId, undefined);
+    assert.equal(
+      copy.copyTotal,
+      (await call(copy, { cookie }, quote)).data.total,
+    );
+    assert.notEqual(copy.copyTotal, view.total);
+    assert.equal(
+      (await call({ action: "openOffer", token: offer.token }, {}, campaign))
+        .data.total,
+      view.total,
+    );
     sql.exec("UPDATE price_picker_settings SET fixed_campaign_until=null");
   }
   for (const date of ["2090-05-01", "2026-02-31", "ogiltigt"]) {
@@ -2743,6 +2858,38 @@ test("Säljarens visningsandel kan inte förfalskas i beläggning eller offert",
     ),
     { statusCode: 400 },
   );
+});
+
+test("Beläggning hämtar slinglängden bara för egen procentandel", async (t) => {
+  const { call, sql, db, code } = setup(t);
+  sql.exec(`INSERT INTO price_picker_rules VALUES ('butiksTvLoopSeconds','240');
+    UPDATE price_picker_staff SET role='Administratör' WHERE role='Säljare'`);
+  const { cookie } = await call(login(await code()));
+  const batch = db.batch;
+  const sizes = [];
+  db.batch = (queries) => {
+    sizes.push(queries.length);
+    return batch(queries);
+  };
+  const start = "2090-01-01";
+  await call(
+    { flow: "storbild", selection: { start, weeks: 1 } },
+    { cookie },
+    occupancy,
+  );
+  for (const [tvSov, added] of [
+    [undefined, 10],
+    ["half", 5],
+    [5, 12],
+  ]) {
+    const { data } = await call(
+      { flow: "butikstv", selection: { start, seconds: 10, months: 1, tvSov } },
+      { cookie },
+      occupancy,
+    );
+    assert.equal(data.rows.a.added, added);
+  }
+  assert.deepEqual(sizes, [3, 3, 3, 4]);
 });
 
 test("Admins visningsandel räknas likadant i beläggning, offert och utkast", async (t) => {

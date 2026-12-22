@@ -1004,7 +1004,7 @@ useHead({
                   :profile-key="catalog.draftKey"
                   @print="showDocument"
                   :payments="quote?.payments || []"
-                  :disabled="!canProceed || sending || offerChanged"
+                  :disabled="submissionDisabled"
                   :busy="sending"
                   :error="sendError"
                   @submit="send"
@@ -1146,9 +1146,7 @@ useHead({
                 form="picker-contact"
                 class="white max-w-[48%] shrink-0 px-3"
                 :disabled="
-                  !canProceed ||
-                  !!preview ||
-                  sending ||
+                  submissionDisabled ||
                   (!!catalog.turnstileSite && !contactForm.challenge)
                 "
               >
@@ -1680,6 +1678,11 @@ export default {
         );
       });
     },
+    submissionDisabled() {
+      return (
+        !this.canProceed || !!this.preview || this.sending || this.offerChanged
+      );
+    },
     canProceed() {
       if (this.savingOffer || (this.step > 0 && this.invalidPortal))
         return false;
@@ -2105,9 +2108,11 @@ export default {
     },
     receiptOffer() {
       if (!this.receipt || !this.staff) return;
-      const { summary, contact, reference } = this.receipt;
+      const { summary, contact, reference, offerRef, date } = this.receipt;
       const sheet = offerSections(summary, {
-        ref: reference,
+        ref: offerRef,
+        reference,
+        issued: date,
         customer: contact,
         seller: this.catalog.identity,
         until: this.offerUntil,

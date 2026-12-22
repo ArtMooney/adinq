@@ -4,7 +4,7 @@ import {
   activePlan,
   activeNumbers,
   shareRatio,
-  tvShare,
+  tvShareRatio,
   epoch,
   rangeFor,
   screenWeeks,
@@ -87,13 +87,12 @@ async function dailyStats(db, players, period, today, masks) {
 
 const round = (n) => Math.round(n * 10) / 10;
 
-export function occupancyStats(store, base, selection, role, tvLoop) {
+export function occupancyStats(store, base, selection, role, tvRatio = 1) {
   const tv = store.mediaType === "butikstv";
   const loop =
     store.loopSeconds || (store.playerId.includes("AQVPLY") ? 120 : 300);
   const seconds = tv
-    ? Math.min(selection.seconds, maxFilmSeconds([store], role)) *
-      tvShare(selection, tvLoop).ratio
+    ? Math.min(selection.seconds, maxFilmSeconds([store], role)) * tvRatio
     : store.spotLength * shareRatio(store, selection);
   const added = (seconds * 100) / loop;
   const today = base.today;
@@ -133,6 +132,7 @@ export async function readOccupancy(
   role,
   tvLoop,
 ) {
+  const tvRatio = tvShareRatio(selection, tvLoop);
   const players = {};
   const rows = {};
   for (const store of stores) {
@@ -189,7 +189,7 @@ export async function readOccupancy(
   const byId = new Map(stores.map((s) => [s.id, s]));
   for (const base of bases)
     rows[base.id] = {
-      ...occupancyStats(byId.get(base.id), base, selection, role, tvLoop),
+      ...occupancyStats(byId.get(base.id), base, selection, role, tvRatio),
       ...(counts[base.id] ? { activeDays: counts[base.id] } : {}),
       ...(periodLabels.has(base.id)
         ? { periods: periodLabels.get(base.id) }

@@ -331,11 +331,19 @@ function ratioForShare(store, value, minimum = 0.1) {
 }
 // En gemensam Butiks-TV-andel av den ordinarie visningsfrekvensen.
 // En egen procentsats avser hela slingan, inte procent av filmens längd.
+export function tvShareRatio({ tvSov, seconds }, loop) {
+  if (tvSov == null) return 1;
+  return ratioForShare({ spotLength: seconds, loopSeconds: loop }, tvSov, 0.05);
+}
 export function tvShare(selection, loop) {
-  const { tvSov, seconds } = selection;
-  const store = { spotLength: seconds, loopSeconds: loop };
-  const ratio = ratioForShare(store, tvSov ?? "full", 0.05);
-  return { ratio, label: shareText(ratio, store) };
+  const ratio = tvShareRatio(selection, loop);
+  return {
+    ratio,
+    label: shareText(ratio, {
+      spotLength: selection.seconds,
+      loopSeconds: loop,
+    }),
+  };
 }
 
 export function dailyViews(store, selection, key = "totalViewsPerDay") {

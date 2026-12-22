@@ -18,7 +18,7 @@ export async function validatePickerSelection(
   db,
   identity,
   body,
-  { compare = false, issuedOffer = false } = {},
+  { compare = false, issuedOffer = false, catalog } = {},
 ) {
   const { flow, ids, selection } = body || {};
   if (body?.staffView && identity.role === "customer")
@@ -32,18 +32,13 @@ export async function validatePickerSelection(
   ) {
     throw createError({ statusCode: 400 });
   }
-  const {
-    stores: all,
-    pricing,
-    materials,
-    binding,
-    partnerEmail,
-  } = await loadPicker(db, identity.role, {
+  catalog ??= await loadPicker(db, identity.role, {
     flow,
     ids,
     issuedOffer,
     willys: flow === "butikstv" && !!selection.willysDays,
   });
+  const { stores: all, pricing, materials, binding, partnerEmail } = catalog;
   const selected = new Set(ids);
   const stores = all[flow].filter((store) => selected.has(store.id));
   if (ids.length !== stores.length)

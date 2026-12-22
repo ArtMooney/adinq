@@ -7,6 +7,7 @@ import {
 import { sql } from "drizzle-orm";
 import { pickerHash } from "./hash.js";
 import { validatePickerSelection } from "./quote.js";
+import { loadPicker } from "./catalog.js";
 import { campaign, validUntil } from "./campaign.js";
 import {
   campaignText,
@@ -15,7 +16,7 @@ import {
   offerText,
   offerMediaLines,
 } from "#shared/price-picker/document.js";
-import { maxFilmSeconds } from "./pricing.js";
+import { maxFilmSeconds, willysStores } from "./pricing.js";
 import { scheduleRows } from "#shared/price-picker/schedule.js";
 import { safeField } from "./communication.js";
 import { siteOrigin } from "#shared/site.js";
@@ -192,27 +193,84 @@ async function readRecord(event, db, config, token) {
   return { ...row, data };
 }
 
+// Använd samma katalog för urval och pris. Ändrade villkor får bara öppnas
+// som en ny kopia efter att säljaren godkänt omräkningen.
+async function editableOffer(db, identity, saved) {
+  const { flow, ids, selection } = saved;
+  const catalog = await loadPicker(db, identity.role, {
+    flow,
+    ids,
+    willys: !!selection.willysDays,
+  });
+  const changes = [];
+  const draft = { ...saved, selection: { ...selection } };
+  if (
+    selection.campaignId &&
+    !catalog.pricing.campaigns.some((c) => c.id === selection.campaignId)
+  ) {
+    delete draft.selection.campaignId;
+    changes.push(
+      "Kampanjen är inte längre tillgänglig för nyförsäljning. Kopian räknas utan kampanjen.",
+    );
+  }
+  if (selection.willysDays) {
+    const eligible = willysStores(
+      catalog.stores.butikstv,
+      selection,
+      identity.role,
+    );
+    const original = new Set(ids);
+    if (
+      eligible.length !== ids.length ||
+      eligible.some((s) => !original.has(s.id))
+    ) {
+      draft.ids = eligible.map((s) => s.id);
+      changes.push(
+        `Willys rikspaket har ett annat urval. Kopian omfattar alla ${draft.ids.length} valbara butiker. Originalet omfattar ${ids.length}.`,
+      );
+    }
+  }
+  const current = await validatePickerSelection(db, identity, draft, {
+    catalog,
+  });
+  return { current, changes };
+}
+
 export async function manageOffers(event, db, config, identity, body) {
   if (!["sales", "admin"].includes(identity.role))
     throw createError({ statusCode: 403 });
   const owner = await ownerKey(identity);
   const admin = identity.role === "admin";
   if (body.action === "listOffers") {
-    const offset = body.offset ?? 0;
-    if (!Number.isSafeInteger(offset) || offset < 0)
+    const { cursor, offset } = body;
+    // Äldre öppna flikar skickar offset och väntar sig nästa radnummer.
+    if (
+      offset != null &&
+      (cursor != null || !Number.isSafeInteger(offset) || offset < 0)
+    )
       throw createError({ statusCode: 400 });
+    if (
+      cursor != null &&
+      (!Number.isSafeInteger(cursor.savedAt) ||
+        cursor.savedAt < 0 ||
+        typeof cursor.tokenHash !== "string" ||
+        !/^[a-f0-9]{64}$/.test(cursor.tokenHash))
+    )
+      throw createError({ statusCode: 400 });
+    const pageSize = 50;
     // Hämta korta krypterade indexposter i stället för alla rikspaket och dokument.
     const rows = await db.all(sql`
       SELECT token_hash AS tokenHash, summary, owner, order_ref AS orderRef, order_mode AS orderMode,
         ordered_at AS orderedAt, saved_at AS savedAt, revision
       FROM price_picker_offers
       WHERE ${admin ? sql`summary IS NOT NULL` : sql`owner=${owner}`} AND expires_at>${Date.now()}
-      ORDER BY saved_at DESC, token_hash LIMIT 51 OFFSET ${offset}
+      ${cursor ? sql`AND (saved_at, token_hash) < (${cursor.savedAt}, ${cursor.tokenHash})` : sql``}
+      ORDER BY saved_at DESC, token_hash DESC LIMIT ${pageSize + 1} OFFSET ${offset ?? 0}
     `);
     const date = today();
     const offers = await Promise.all(
       rows
-        .slice(0, 50)
+        .slice(0, pageSize)
         .map(async ({ tokenHash, summary, owner: issuer, ...row }) => {
           try {
             const {
@@ -240,10 +298,13 @@ export async function manageOffers(event, db, config, identity, body) {
           }
         }),
     );
-    return {
-      offers: offers.filter(Boolean),
-      next: rows.length > 50 ? offset + 50 : null,
-    };
+    // Fortsätt efter sista lästa raden, även om den gallrades vid dekryptering.
+    let next = null;
+    if (rows.length > pageSize) {
+      const { savedAt, tokenHash } = rows[pageSize - 1];
+      next = offset == null ? { savedAt, tokenHash } : offset + pageSize;
+    }
+    return { offers: offers.filter(Boolean), next };
   }
   const { token, revision } = body;
   const row = await readRecord(event, db, config, token);
@@ -260,22 +321,32 @@ export async function manageOffers(event, db, config, identity, body) {
     if (!removed) conflict();
     return { ok: true };
   }
-  // Läs in i den inloggades roll och räkna om enligt dagens katalog.
-  const current = await validatePickerSelection(db, identity, data.campaign);
-  return {
-    document: data.document,
-    sheet: data.sheet,
-    total: data.total,
-    stale:
-      current.quote.total !== data.total ||
-      !(await matchesTerms(current, data)),
-    schedule: scheduleRows(current.stores, current.selection),
-    ...data.campaign,
+  const { current, changes } = await editableOffer(db, identity, data.campaign);
+  const draft = {
+    ...current.body,
     until: data.until,
     contact: data.customer,
     title: data.title,
     autoTitle: data.autoTitle,
     ref: data.ref,
+    total: data.total,
+  };
+  if (changes.length) {
+    return {
+      ...draft,
+      own: false,
+      copyReason: changes.join(" "),
+      copyTotal: current.quote.total,
+    };
+  }
+  return {
+    ...draft,
+    document: data.document,
+    sheet: data.sheet,
+    stale:
+      current.quote.total !== data.total ||
+      !(await matchesTerms(current, data)),
+    schedule: scheduleRows(current.stores, current.selection),
     revision,
     token,
     url: offerUrl(event, token),

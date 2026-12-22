@@ -1,6 +1,15 @@
 import { willysLocation } from "#shared/price-picker/schedule.js";
 import { distanceKm, hasPosition } from "./occupancy.js";
 
+export function firstSelectedCity(stores, ids) {
+  const byId = new Map(stores.map((store) => [store.id, store]));
+  for (const id of ids) {
+    const store = byId.get(id);
+    if (store?.city && hasPosition(store)) return store.city;
+  }
+  return "";
+}
+
 export function cityDistances(stores, city) {
   const distances = new Map();
   if (!city) return distances;
