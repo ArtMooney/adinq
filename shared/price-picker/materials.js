@@ -1,3 +1,5 @@
+export const portalSeconds = [5, 8, 10, 15];
+
 // Gränserna ligger mitt emellan de ordinarie filmlängderna.
 export function productionForSeconds(seconds) {
   if (seconds <= 8.75) return "prod_5_7";

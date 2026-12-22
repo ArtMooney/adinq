@@ -119,6 +119,18 @@ export const fieldsConfig = {
       required: false,
       hidden: false,
     },
+    fixedCampaignFrom: {
+      type: "text",
+      label: "Fastpris Butiks-TV från och med (ÅÅÅÅ-MM-DD, tomt = ingen gräns)",
+      required: false,
+      hidden: false,
+    },
+    fixedCampaignUntil: {
+      type: "text",
+      label: "Fastpris Butiks-TV till och med (ÅÅÅÅ-MM-DD, tomt = ingen gräns)",
+      required: false,
+      hidden: false,
+    },
     commissionTier: pickerSelect("Byte av prisnivå vid provision", [
       "Standard",
       "Tillåt",

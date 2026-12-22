@@ -3,6 +3,20 @@
 
 @config "../../../tailwind.config.js";
 
+/* Shared picker components use the site design in customer view and in print. */
+@custom-variant office {
+  @media screen {
+    &:is(.picker-office, .picker-office *) {
+      @slot;
+    }
+  }
+}
+
+@page picker {
+  size: A4;
+  margin: 11mm 12mm;
+}
+
 /* Share the site's Tailwind fonts with the CMS. Resolved at build time. */
 :root {
   --font-body: theme(--font-body);

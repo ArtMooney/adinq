@@ -1,6 +1,6 @@
 <template>
   <div
-    class="space-y-2 rounded border border-white/25 p-4 text-sm print:break-inside-avoid print:border-black/25"
+    class="office:border-(--line) space-y-2 rounded border border-white/25 p-4 text-sm print:break-inside-avoid print:border-black/25"
   >
     <h3 class="font-body mb-0 text-base font-semibold">Så fungerar Portalen</h3>
     <p>

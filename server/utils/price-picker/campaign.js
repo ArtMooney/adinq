@@ -98,6 +98,7 @@ export function campaign({ flow, ids, selection }, step, staff) {
       "tierMonths",
       "tierWeeks",
       "halfSov",
+      "tvSov",
       "customTotal",
       "customMaterial",
       "unitPrices",

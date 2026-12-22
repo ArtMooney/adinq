@@ -306,14 +306,18 @@ export function shareRatio(store, selection) {
   if (store.mediaType !== "storbild_led") return 1;
   const value = selection.shares?.[store.id];
   if (value == null) return selection.halfSov ? 0.5 : 1;
+  return ratioForShare(store, value);
+}
+
+function ratioForShare(store, value, minimum = 0.1) {
   if (typeof value === "number") {
     requireValid(
       Number.isFinite(value) &&
-        value >= 0.1 &&
+        value >= minimum &&
         value <= 50 &&
         store.spotLength > 0 &&
         store.loopSeconds > 0,
-      "Ange en visningsandel mellan 0,1 och 50 %.",
+      `Ange en visningsandel mellan ${minimum.toLocaleString("sv-SE")} och 50 %.`,
     );
     // Fältet visar två decimaler. Exempelvis 15 av 180 sekunder visas som 8,33 %.
     if (value === fullSharePercent(store)) return 1;
@@ -325,6 +329,15 @@ export function shareRatio(store, selection) {
   requireValid(["quarter", "half", "full", "double"].includes(value));
   return { quarter: 0.25, half: 0.5, full: 1, double: 2 }[value];
 }
+// En gemensam Butiks-TV-andel av den ordinarie visningsfrekvensen.
+// En egen procentsats avser hela slingan, inte procent av filmens längd.
+export function tvShare(selection, loop) {
+  const { tvSov, seconds } = selection;
+  const store = { spotLength: seconds, loopSeconds: loop };
+  const ratio = ratioForShare(store, tvSov ?? "full", 0.05);
+  return { ratio, label: shareText(ratio, store) };
+}
+
 export function dailyViews(store, selection, key = "totalViewsPerDay") {
   return Math.round((store[key] || 0) * shareRatio(store, selection));
 }
@@ -341,4 +354,11 @@ export function shareText(ratio, store) {
 }
 export function isPartner(s) {
   return /^pp\s*-/i.test(s.name) || /power\s*picture/i.test(s.systemType);
+}
+
+// Äldre importer saknar MP_profil. En angiven profil har alltid företräde.
+export function willysLocation(store) {
+  return (
+    !isPartner(store) && /willys/i.test(store.profile ?? store.chain ?? "")
+  );
 }

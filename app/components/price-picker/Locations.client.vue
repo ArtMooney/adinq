@@ -11,15 +11,17 @@ const chainLogos = new Map([
 </script>
 
 <template>
-  <div class="space-y-4 text-sm">
-    <div class="grid grid-cols-2 gap-3 md:grid-cols-3">
+  <div class="office:space-y-2 space-y-4 text-sm">
+    <div
+      class="office:gap-2.5 office:text-xs office:min-[85rem]:grid-cols-[1.55fr_repeat(5,minmax(0,1fr))] grid grid-cols-2 gap-3 md:grid-cols-3"
+    >
       <label class="col-span-2 mb-0 md:col-span-1">
         Sök plats
         <input
           v-model.trim="search"
           type="search"
           aria-label="Sök på ort, namn eller adress"
-          placeholder="Sök på ort, namn eller adress"
+          placeholder="Ort, namn eller adress"
           class="mt-1 w-full min-w-0 placeholder:text-neutral-400"
           @keydown.enter.prevent
         />
@@ -46,6 +48,7 @@ const chainLogos = new Map([
       <label class="mb-0 min-w-0">
         Nära ort
         <select
+          ref="city"
           v-model="city"
           class="mt-1 w-full truncate bg-neutral-900 pr-10"
           @change="changeCity"
@@ -58,10 +61,10 @@ const chainLogos = new Map([
         Radie
         <select
           v-model="radius"
-          :disabled="!city"
+          @change="changeRadius"
           class="mt-1 w-full bg-neutral-900 disabled:opacity-60"
         >
-          <option v-if="!city" :value="0">Välj ort</option>
+          <option :value="0">Ingen radie</option>
           <option v-for="km in [10, 25, 50, 100]" :key="km" :value="km">
             {{ km }} km
           </option>
@@ -209,7 +212,7 @@ const chainLogos = new Map([
               <div class="mt-3 flex flex-wrap gap-3">
                 <button
                   type="button"
-                  class="rounded bg-neutral-900 px-3 py-2 text-xs text-white"
+                  class="office:text-(--ink) rounded bg-neutral-900 px-3 py-2 text-xs text-white"
                   :aria-pressed="selected.has(store.id)"
                   @click.stop="toggle([store])"
                 >
@@ -268,29 +271,31 @@ const chainLogos = new Map([
     </div>
     <div
       v-if="filtered.length"
-      class="overflow-hidden rounded border border-white/20"
+      class="office:border-(--line) office:rounded-none office:border-0 overflow-hidden rounded border border-white/20"
     >
       <ul
         ref="results"
-        class="max-h-96 divide-y divide-white/15 overflow-y-auto"
+        class="office:divide-(--line) office:grid office:max-h-150 office:grid-cols-1 office:gap-2 office:divide-y-0 office:p-1 office:sm:grid-cols-2 office:xl:grid-cols-3 max-h-96 divide-y divide-white/15 overflow-y-auto"
       >
         <li
           v-for="store in filtered"
           :key="store.id"
-          class="flex items-center hover:bg-white/5"
+          class="office:items-start office:rounded-xl office:border office:border-(--line) office:wrap-anywhere office:hover:border-(--muted) office:hover:bg-(--tint) office:has-checked:border-(--action) office:has-checked:bg-(--selection) flex items-center hover:bg-white/5"
           :class="{ 'bg-white/10': selected.has(store.id) }"
         >
           <label
-            class="mb-0 grid min-w-0 flex-1 cursor-pointer grid-cols-[auto_1fr] items-center gap-x-3 p-4 sm:grid-cols-[auto_1fr_auto]"
+            class="office:grid-cols-[auto_minmax(0,1fr)] office:items-start office:self-stretch office:gap-x-2.5 office:gap-y-1.5 office:p-3 mb-0 grid min-w-0 flex-1 cursor-pointer grid-cols-[auto_1fr] items-center gap-x-3 p-4 sm:grid-cols-[auto_1fr_auto]"
           >
             <input
               type="checkbox"
-              class="row-span-2 focus-visible:ring-2 sm:row-span-1"
+              class="office:mt-0.5 row-span-2 focus-visible:ring-2 sm:row-span-1"
               :checked="selected.has(store.id)"
               @change="toggle([store])"
             />
             <span class="min-w-0 flex-1">
-              <strong class="flex items-center gap-2 font-medium">
+              <strong
+                class="office:font-semibold flex items-center gap-2 font-medium"
+              >
                 {{ store.name }}
                 <!-- Show only the circular logo at the top of the map pin. -->
                 <img
@@ -331,7 +336,7 @@ const chainLogos = new Map([
               </span>
             </span>
             <span
-              class="flex flex-wrap items-center gap-2 text-xs text-neutral-300 sm:justify-end"
+              class="office:col-start-2 office:justify-start flex flex-wrap items-center gap-2 text-xs text-neutral-300 sm:justify-end"
             >
               <span>
                 <template v-if="store.doubleSided"
@@ -361,7 +366,7 @@ const chainLogos = new Map([
           <button
             v-if="flow === 'storbild' && store.photo"
             type="button"
-            class="mr-3 p-0"
+            class="office:mt-1 mr-3 p-0"
             :aria-label="`Visa bild på ${store.name}`"
             @click="showPhoto(store)"
           >
@@ -392,7 +397,7 @@ const chainLogos = new Map([
     </p>
     <dialog
       ref="photo"
-      class="m-auto w-2xl max-w-[94vw] rounded bg-neutral-900 p-4 text-white backdrop:bg-black/80"
+      class="office:text-(--ink) m-auto w-2xl max-w-[94vw] rounded bg-neutral-900 p-4 text-white backdrop:bg-black/80"
       :aria-label="preview?.name"
       @keydown.left.prevent="previousPhoto(-1)"
       @keydown.right.prevent="previousPhoto(1)"
@@ -516,7 +521,7 @@ export default {
         sort: this.sort,
         selected: this.onlySelected ? this.selected : null,
         distances: this.distances,
-        radius: this.radius,
+        radius: this.city ? this.radius : 0,
       });
     },
     photos() {
@@ -558,6 +563,20 @@ export default {
       this.filters = { chain: "", region: "" };
       this.onlySelected = false;
       this.city = "";
+      this.changeCity();
+    },
+    changeRadius() {
+      if (!this.radius) this.city = "";
+      if (this.radius && !this.city) {
+        this.city =
+          this.stores.find(
+            (s) => this.selected.has(s.id) && s.city && hasPosition(s),
+          )?.city || "";
+        if (!this.city) {
+          this.$refs.city.focus();
+          return;
+        }
+      }
       this.changeCity();
     },
     changeCity() {

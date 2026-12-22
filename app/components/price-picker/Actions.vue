@@ -1,5 +1,25 @@
+<script setup>
+import IconPdf from "~icons/heroicons/document-arrow-down";
+</script>
 <template>
-  <div class="space-y-4 border-t border-white/20 pt-4 text-sm print:hidden">
+  <div class="space-y-3 text-sm print:hidden">
+    <button
+      v-if="step < 3"
+      type="button"
+      class="secondary flex w-full items-center justify-center gap-2 px-2"
+      :disabled="
+        !payload.ids.length ||
+        busy ||
+        disabled ||
+        (staff &&
+          !offer &&
+          (until === null || (until && (until < today || until > latest))))
+      "
+      @click="showProposal"
+    >
+      <IconPdf class="size-4 shrink-0" aria-hidden="true" />
+      {{ offer ? "Visa offert" : "Visa prisförslag" }} eller spara PDF
+    </button>
     <div
       v-if="partner"
       class="space-y-2 rounded border border-amber-400/40 p-3 text-amber-100"
@@ -35,7 +55,7 @@
         Skicka till ADinQ Produktion
       </button>
     </details>
-    <template v-if="staff">
+    <template v-if="staff && payload.ids.length">
       <button
         class="secondary w-full px-3"
         :disabled="disabled"
@@ -43,7 +63,7 @@
       >
         Visa intern säljarkalkyl
       </button>
-      <details :open="step === 3">
+      <details v-if="step === 3 || offer" :open="step === 3">
         <summary class="cursor-pointer font-semibold">Offert till kund</summary>
         <div class="mt-3 space-y-3">
           <p v-if="step === 3" class="text-xs text-neutral-300">
@@ -51,48 +71,15 @@
             är ett prisförslag och skickas separat.
           </p>
           <p v-else class="text-xs text-neutral-300">
-            Du kan skriva ut ett prisförslag redan nu. I kontaktsteget kan du
-            skapa en delningslänk och skicka offerten till kunden.
+            Du kan skriva ut ett prisförslag eller spara en offert i säljpanelen
+            ovan.
           </p>
-          <PricePickerDateField
-            :model-value="until"
-            @update:model-value="$emit('update:until', $event)"
-            :min="today"
-            :max="latest"
-            label="Giltig till och med"
-          />
-          <div class="flex flex-wrap gap-2">
-            <button
-              type="button"
-              class="secondary px-3"
-              v-for="days in [14, 30]"
-              :key="days"
-              @click="setUntil(days)"
-            >
-              +{{ days }} dagar
-            </button>
-            <button type="button" class="px-1 underline" @click="setUntil(0)">
-              Rensa
-            </button>
-          </div>
-          <p v-if="step === 3 && !until" class="text-xs text-amber-200">
-            Välj ett giltighetsdatum för att skapa en delningsbar offert.
+          <p v-if="until">Offerten gäller t.o.m. {{ until }}</p>
+          <p v-else class="text-xs text-amber-200">
+            Ange giltighetsdatum i säljpanelen.
           </p>
           <button
-            v-if="step < 3"
-            class="secondary w-full px-3"
-            :disabled="
-              busy ||
-              disabled ||
-              until === null ||
-              (until && (until < today || until > latest))
-            "
-            @click="run('previewOffer')"
-          >
-            Visa preliminär offert eller spara PDF
-          </button>
-          <button
-            v-else-if="!offer"
+            v-if="!offer"
             class="secondary w-full px-3"
             :disabled="
               busy ||
@@ -102,23 +89,26 @@
               until < today ||
               until > latest
             "
-            @click="run('offer')"
+            @click="$emit('save')"
           >
-            Skapa offertunderlag
+            Spara och visa offert
           </button>
           <template v-else>
-            <button class="secondary w-full px-3" @click="preview">
+            <button
+              v-if="step === 3"
+              class="secondary w-full px-3"
+              @click="preview"
+            >
               Visa offert eller spara PDF
             </button>
             <button
               class="px-0 underline"
               @click="
-                offer = null;
-                link = '';
-                feedback = '';
+                link = offer.url;
+                copy(link);
               "
             >
-              Redigera underlag
+              Kopiera kundlänk
             </button>
             <PricePickerOfferMail
               :offer="offer"
@@ -131,7 +121,7 @@
         </div>
       </details>
     </template>
-    <template v-else>
+    <template v-else-if="!staff">
       <button
         v-if="payload.ids.length"
         class="secondary w-full px-3"
@@ -140,23 +130,6 @@
       >
         Dela kampanjlänk
       </button>
-      <details @toggle="ask = $event.target.open">
-        <summary class="cursor-pointer font-semibold">
-          Vill du ha hjälp med ditt urval?
-        </summary>
-        <a class="mt-3 block underline" href="tel:0337222400"
-          >Ring oss på 033-722 24 00</a
-        >
-        <PricePickerAdvice
-          :active="ask"
-          :site="site"
-          :request="request"
-          :disabled="busy || disabled"
-          :payload="payload"
-          :total="quote?.total"
-          @reload="$emit('reload')"
-        />
-      </details>
     </template>
     <div v-if="link" class="space-y-2">
       <label class="block"
@@ -226,6 +199,26 @@
     >
       {{ feedback }}
     </p>
+    <PricePickerSupport :staff="staff">
+      <details v-if="!staff" @toggle="ask = $event.target.open">
+        <summary class="cursor-pointer py-1 font-semibold">
+          {{
+            payload.ids.length
+              ? "Skicka urval för rådgivning"
+              : "Be om rådgivning"
+          }}
+        </summary>
+        <PricePickerAdvice
+          :active="ask"
+          :site="site"
+          :request="request"
+          :disabled="busy || disabled"
+          :payload="payload"
+          :total="quote?.total"
+          @reload="$emit('reload')"
+        />
+      </details>
+    </PricePickerSupport>
   </div>
 </template>
 <script>
@@ -238,6 +231,7 @@ export default {
     portal: Boolean,
     step: Number,
     until: String,
+    offer: Object,
     contact: Object,
     site: String,
     disabled: Boolean,
@@ -245,7 +239,7 @@ export default {
     payload: Object,
     quote: Object,
   },
-  emits: ["internal", "copy", "print", "reload", "update:until"],
+  emits: ["internal", "copy", "print", "proposal", "reload", "save"],
   data() {
     const today = new Date().toLocaleDateString("sv-SE", {
       timeZone: "Europe/Stockholm",
@@ -257,7 +251,6 @@ export default {
       feedback: "",
       failure: false,
       link: "",
-      offer: null,
       ask: false,
       recipient: "",
       shareChallenge: "",
@@ -273,20 +266,23 @@ export default {
         this.until,
         this.contact?.company,
         this.contact?.name,
+        this.offer?.token,
+        this.offer?.revision,
       ]);
     },
   },
   watch: {
     context() {
-      this.offer = null;
       this.shareChallenge = "";
       this.link = "";
       this.feedback = "";
     },
   },
   methods: {
-    setUntil(days) {
-      this.$emit("update:until", days ? dateAt(epoch(this.today) + days) : "");
+    showProposal() {
+      if (this.offer) return this.preview();
+      if (this.staff) return this.run("previewOffer");
+      this.$emit("proposal");
     },
     preview() {
       this.$emit("print", {
@@ -324,7 +320,7 @@ export default {
             challenge: this.shareChallenge,
             website: this.website,
           });
-        if (action === "offer" || action === "previewOffer")
+        if (action === "previewOffer")
           Object.assign(data, {
             company: this.contact?.company,
             name: this.contact?.name,
@@ -342,14 +338,9 @@ export default {
           return;
         }
         if (response.url) this.link = response.url;
-        if (action === "offer") {
-          this.offer = response;
-          this.preview();
-        }
         if (action === "production") this.script = "";
         this.feedback = {
           share: "Kampanjlänken är klar.",
-          offer: "Underlaget är klart. Du kan nu skicka offerten.",
           emailShare: "Kampanjlänken har skickats.",
           partner: "Förfrågan har skickats till Power Pictures.",
           production: "Underlaget har skickats till produktion.",

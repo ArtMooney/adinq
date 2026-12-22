@@ -38,7 +38,7 @@ export async function readPickerData(db, { flow, ids, willys } = {}) {
     flow &&
     and(
       eq(locations.flow, flow),
-      willys ? eq(locations.chain, "Willys") : selectedIds(locations.id, ids),
+      willys ? undefined : selectedIds(locations.id, ids),
     );
   const priceFilter = !flow
     ? and(eq(prices.category, "willysRiks"), eq(prices.tier, "d1"))
@@ -67,7 +67,12 @@ export async function readPickerData(db, { flow, ids, willys } = {}) {
         .where(
           flow
             ? undefined
-            : inArray(rules.key, ["rules", "campaigns", "butiksTvLoopSeconds"]),
+            : inArray(rules.key, [
+                "rules",
+                "campaigns",
+                "butiksTvLoopSeconds",
+                "roundingStep",
+              ]),
         ),
       db.select().from(prices).where(priceFilter),
       ...(flow

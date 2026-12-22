@@ -168,7 +168,15 @@ calculates prices and checks permissions on the server. Separate D1 tables store
 the price catalog, screen occupancy and staff sessions outside the public CMS content.
 
 Keep the client's source files outside the repository. Never run the client's
-HTML or scripts to update the site.
+HTML or scripts to update the site. See [the December comparison](docs/price-picker-2026-12-22.md)
+for changes to pricing, staff access and the catalog.
+
+Apply migration `0021_picker_office` to the target database before releasing
+the updated Worker. The migration adds the private offer series, revision
+and order fields and the optional CMS sales window. It also corrects the Tempo
+and Rojan Food rows where the old values still match. Keep
+`NUXT_PICKER_SECRET` unchanged. Verify the private price catalog separately
+in each environment. Migration `0021` contains no campaign prices.
 
 ### Price picker secret
 
@@ -285,15 +293,28 @@ counts. The list shows today's reading in Stockholm time. The period view
 shows how many days have data and includes the proposed campaign in the
 average and peak. Missing days never count as zero.
 
-The picker suggests up to six nearby TV locations with an average below 30%
+The picker suggests up to six nearby TV locations to administrators with an average below 30%
 and a peak below 80% including the proposed ad. Peaks above 100% trigger a
 warning without blocking the booking. Occupancy stays out of printouts and
 booking emails.
 
-Verify the imported data before publishing. Scheduled updates
-are planned as part of the move to Cloudflare Workers. The nationwide Willys
-packages are only available in the prototype and will need a separate data
-source when the Excel sync goes live.
+Verify the imported data before publishing. Keep the national Willys
+package prices in `willysRiks` during Excel imports. Import `MP_profil` as
+`details.profile`. The package includes all accessible Willys profiles and
+excludes Power Pictures. Older rows without a profile fall back to the chain.
+
+Administrators can change the Butiks-TV share of voice for ordinary campaigns.
+Custom percentages use `butiksTvLoopSeconds` from the private pricing rules.
+The controls require a valid loop length.
+The price of half the normal share uses the private `butiksTvHalfSovFactor`.
+Occupancy uses each player's own loop and the adjusted exposure time.
+
+The six- and twelve-month Butiks-TV plans cover one non-commission store,
+five seconds and one supplied 1920 × 1080 image with audio production included.
+Each plan must exist in the `campaigns` entry in `price_picker_rules`.
+Keep real prices out of migrations, tests and public runtime config.
+Custom schedules, price overrides and additional discounts are excluded.
+The Butiks-TV Portal accepts 5, 8, 10 or 15 seconds.
 
 For half share of voice on LED screens in Eskilstuna, the price picker follows
 the prototype. It applies the configured price factor and rounds the price for
@@ -309,6 +330,10 @@ Use the following sections in the ADinQ CMS. The labels match the Swedish interf
   in the database. Blank discount fields use the stored discount limits.
   Remove an uploaded cover image to restore the site's default.
   The same row controls the booking mode and Power Pictures recipient.
+  **Fastpris Butiks-TV från och med** and **till och med** limit the dates
+  for issuing both fixed-price offers (inclusive Stockholm dates, YYYY-MM-DD).
+  Leave either field blank to omit that bound. Invalid dates disable new
+  sales. Previously issued links retain their individual expiry and checks.
   Changes affect both preview and production when they share D1.
 - **Prisväljaren – platsbilder** — Add, replace or remove images for large
   screens. Use the location's `MP_ID` from the **Storbild** worksheet in Excel.
@@ -383,21 +408,28 @@ retaining the staff session and separately saved profile. Manage the seller's
 phone number in **Prisväljaren – behörigheter**. Changes apply to new offers.
 Existing offers keep the contact details recorded when they were created.
 
-Staff can preview and print a preliminary offer after selecting a location.
-This creates no link or persisted offer. Staff create a shareable offer in
-the contact step, preview the document, then copy
-its link, print it or send it through Mailgun. Editing creates a new offer.
-Existing offers keep their original expiry. The server checks the issuer's
-role, selected locations, pricing, deadline and materials when opening,
-emailing or submitting an offer. It rejects changed totals or terms. New
-offers also lock the displayed airtime amounts for each medium. Older links
-keep their original checks.
+The staff workspace replaces the site navigation while signed in. **Kundvy**
+uses the public layout. The browser remembers the light or dark theme.
+Staff can preview and print a preliminary offer without saving it. **Spara ny
+offert** issues a number (ADQ-YYYY-NNNN) and link for the current selection.
+Offers without materials are provisional. The issuer can use **Uppdatera aktiv**
+to revise an unused offer at the same link. A new copy receives a separate
+number and link. A seller can search and manage their own **Sparade offerter**.
+Administrators see all saved offers and can open a copy of another seller's
+offer or delete it. Deletion invalidates the link.
 
-The customer URL uses a random reference in the fragment. D1 stores a hash
-and a sealed offer. Anyone with the link can see the customer-facing document,
-including the supplied contact name, company and offered total. Keep these
-links private. Expired entries are removed on subsequent offer creation or by
-the daily cleanup, whichever comes first.
+D1 stores a token hash, a sealed offer and a separate sealed list entry.
+The public URL uses a random fragment (`#o=`), keeping the key out of HTTP
+requests for the page. The picker also accepts `?o=` and older `#offert=`
+links. Old links keep their original checks and have no searchable list entry.
+Anyone with the link can see the customer-facing document, including the
+supplied contact name, company and offered total. Keep these links private.
+Internal offer names, the customer's email and organization number stay out
+of the public document. The server checks the issuer's role, selected
+locations, pricing, expiry and materials before displaying, emailing or
+submitting an offer. A revision check rejects stale changes and orders.
+Expired entries are removed on subsequent offer creation or by the daily
+cleanup, whichever comes first.
 Campaign and offer links keep the current origin on localhost and on the
 ADinQ Worker, including `<branch>-adinq.framecore.workers.dev` previews.
 Other hosts use the production URL in `shared/site.js`.
@@ -413,9 +445,11 @@ Check both addresses in **Settings → E-post**, `NUXT_MAILGUN_API_KEY` and
 the price and sends the full request to ADinQ, a customer-facing campaign
 summary and reference to the customer, and a copy to the verified seller
 when applicable. Receipt or seller copy failures do not resubmit the order.
-Editing from a confirmation starts a new copy requiring fresh consent.
-It leaves the submitted request intact. A shared offer keeps its original
-campaign selection locked. The confirmation page also allows one extra
+Editing a direct booking from its confirmation starts a new copy requiring
+fresh consent. It leaves the submitted request intact. A shared offer is
+locked on submission. Both orders and enquiries are marked with the reference
+and time in the offer list. Staff can open a separate copy. The confirmation
+page also allows one extra
 internal copy within ten minutes.
 It uses the original message and reference, with a sealed token and a
 single-use record in `price_picker_requests`. There is no automatic

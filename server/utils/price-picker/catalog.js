@@ -1,8 +1,12 @@
 import { price_picker_images as images } from "~~/server/db/schema";
 import { readPickerData } from "./data";
 import { validAddress } from "../mailgun/email-settings.js";
-import { canAccess, maxFilmSeconds } from "./pricing";
-import { isPartner } from "#shared/price-picker/schedule.js";
+import { canAccess, maxFilmSeconds, willysFromPrice } from "./pricing";
+import {
+  isPartner,
+  willysLocation,
+  epoch,
+} from "#shared/price-picker/schedule.js";
 import { pickerHash } from "./hash";
 
 function cmsImage(filename) {
@@ -30,6 +34,26 @@ export async function loadPicker(db, role, selection) {
       : [],
   };
   const rules = pricing.rules;
+  const from = config?.fixedCampaignFrom?.trim();
+  const until = config?.fixedCampaignUntil?.trim();
+  const today = new Date().toLocaleDateString("sv-SE", {
+    timeZone: "Europe/Stockholm",
+  });
+  // Kampanjfönstret avser nyförsäljning. En redan utfärdad offert har
+  // ett eget slutdatum och måste fortfarande klara alla priskontroller.
+  if (!selection?.issuedOffer) {
+    pricing.campaigns = (pricing.campaigns ?? []).filter((c) => {
+      if (c.type !== "fixed_monthly") return true;
+      try {
+        return (
+          (!from || epoch(from) <= epoch(today)) &&
+          (!until || epoch(until) >= epoch(today))
+        );
+      } catch {
+        return false;
+      }
+    });
+  }
   for (const [field, key] of [
     ["maxDiscount", "maxSellerDiscountPct"],
     ["maxCommissionDiscount", "maxSellerProvDiscountPct"],
@@ -91,6 +115,9 @@ export async function pickerCatalogue(db, identity) {
       id: s.id,
       name: s.name,
       chain: s.chain,
+      ...(s.mediaType === "butikstv"
+        ? { willysEligible: willysLocation(s) }
+        : {}),
       city: s.city,
       region: s.region,
       address: s.address,
@@ -129,6 +156,7 @@ export async function pickerCatalogue(db, identity) {
       motionFormat: s.motionFormat,
     };
   }
+  const fromPrice = willysFromPrice(pricing, stores.butikstv, role);
   const result = {
     identity,
     defaultFlow,
@@ -141,22 +169,34 @@ export async function pickerCatalogue(db, identity) {
       materialSpecNote: store.materialSpecNote,
       photo: cmsImage(photos.get(store.id)),
     })),
-    willys:
-      !!pricing.willysRiks?.d1 &&
-      stores.butikstv.some((s) => s.chain === "Willys"),
+    willys: fromPrice != null,
+    willysFromPrice: fromPrice,
   };
   if (role !== "customer") {
     result.canContactPartner = !!partnerEmail;
-    const loopSeconds = Number(pricing.butiksTvLoopSeconds);
-    result.tvLoopSeconds =
-      Number.isFinite(loopSeconds) && loopSeconds > 0 ? loopSeconds : 300;
+    const loopSeconds = pricing.butiksTvLoopSeconds;
+    if (Number.isSafeInteger(loopSeconds) && loopSeconds > 0)
+      result.tvLoopSeconds = loopSeconds;
     result.draftKey = await pickerHash(`draft:${role}:${identity.email}`);
-    result.campaigns = pricing.campaigns.map(({ id, name, flow }) => ({
-      id,
-      name,
-      flow,
-    }));
-    result.rules = pricing.rules;
+    result.campaigns = pricing.campaigns.map(
+      ({ id, name, flow, type, fixedMonths, note, filmSeconds }) => ({
+        id,
+        name,
+        flow,
+        type,
+        ...(type === "fixed_monthly" ? { fixedMonths, note, filmSeconds } : {}),
+      }),
+    );
+    const {
+      maxSellerDiscountPct,
+      maxSellerProvDiscountPct,
+      allowSellerProvTierOverride,
+    } = pricing.rules;
+    result.rules = {
+      maxSellerDiscountPct,
+      maxSellerProvDiscountPct,
+      allowSellerProvTierOverride,
+    };
   }
   return result;
 }

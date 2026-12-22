@@ -30,7 +30,7 @@
         :required="!['reference', 'popularName'].includes(field.key)"
         @blur="blurField(field.key)"
         :aria-invalid="field.key === 'orgNr' && orgIssue ? 'true' : undefined"
-        :inputmode="field.key === 'orgNr' ? 'numeric' : undefined"
+        :inputmode="field.key === 'orgNr' ? 'numeric' : field.type"
         :maxlength="field.max || 254"
       />
       <span
@@ -95,6 +95,11 @@
     <p v-if="!binding" class="col-span-full text-xs text-neutral-300">
       Villkoren gäller vid avtal. Du kan läsa och spara dem här innan du skickar
       din förfrågan.
+    </p>
+    <p class="col-span-full text-xs text-neutral-300">
+      ADinQ AB (org.nr 556774-2183, säte Borås) behandlar dina kontaktuppgifter
+      för att hantera bokning, avtal och fakturering. Läs mer om GDPR i punkt 10
+      i villkoren.
     </p>
     <PricePickerTerms @print="$emit('print', $event)" />
     <template v-if="binding">

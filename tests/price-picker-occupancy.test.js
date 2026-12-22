@@ -24,8 +24,16 @@ test("Beläggningens färger följer dagens värde och överbeläggning går fö
   assert.equal(stats(80, 60).color, "orange");
   assert.equal(stats(10, 85).over, false);
   assert.equal(stats(10, 85, "admin").color, "red");
-  assert.equal(stats(10, 64).low, true);
-  assert.equal(stats(10, 65).low, false);
+  assert.equal(stats(10, 64).low, undefined);
+  const tip = (peak) =>
+    occupancyStats(
+      store,
+      { today: 10, average: 14, peak, days: 2 },
+      { seconds: 15 },
+      "admin",
+    ).low;
+  assert.equal(tip(64), true);
+  assert.equal(tip(65), false);
   assert.equal(stats(10, 64).added, 15);
 });
 test("Beläggningen använder kampanjens datum för rikspaket, eget slutdatum och LED", () => {

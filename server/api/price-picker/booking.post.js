@@ -24,6 +24,14 @@ export default defineEventHandler(async (event) => {
   const request = body?.offerToken
     ? await openOffer(event, db, config, body.offerToken)
     : await validatePickerSelection(db, await pickerIdentity(event, db), body);
+  if (
+    request.offerHash &&
+    (request.view.used || request.offerRevision !== (body.offerRevision ?? 1))
+  )
+    throw createError({
+      statusCode: 409,
+      message: "Offerten har ändrats eller redan använts. Öppna den igen.",
+    });
   const { selection, quote } = request;
   if (!selection.materials?.length || !validLeadTime(quote))
     throw createError({

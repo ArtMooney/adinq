@@ -12,7 +12,7 @@
     <dialog
       ref="player"
       aria-label="Film om Portalen"
-      class="fixed inset-0 m-auto w-[min(94vw,48rem)] rounded bg-neutral-900 p-4 text-white backdrop:bg-black/70"
+      class="office:text-(--ink) fixed inset-0 m-auto w-[min(94vw,48rem)] rounded bg-neutral-900 p-4 text-white backdrop:bg-black/70"
       @close="current = null"
     >
       <template v-if="current">

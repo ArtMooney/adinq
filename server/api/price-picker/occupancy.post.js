@@ -3,6 +3,7 @@ import {
   price_picker_locations as locations,
   price_picker_player_occupancy as occupancy,
   price_picker_settings as settings,
+  price_picker_rules as rules,
 } from "~~/server/db/schema";
 import {
   pickerIdentity,
@@ -29,6 +30,11 @@ export default defineEventHandler(async (event) => {
       (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")))
   )
     throw createError({ statusCode: 400 });
+  if (
+    selection.tvSov != null &&
+    (role !== "admin" || flow !== "butikstv" || selection.willysDays)
+  )
+    throw createError({ statusCode: 403 });
   let period;
   try {
     period = occupancyPeriod(flow, selection);
@@ -37,7 +43,7 @@ export default defineEventHandler(async (event) => {
     throw error;
   }
 
-  const [[config], [snapshot], candidates] = await db.batch([
+  const [[config], [snapshot], candidates, [loop]] = await db.batch([
     db
       .select({ channels: settings.channels })
       .from(settings)
@@ -62,6 +68,7 @@ export default defineEventHandler(async (event) => {
       .where(
         and(eq(locations.flow, flow), ids && selectedIds(locations.id, ids)),
       ),
+    db.select().from(rules).where(eq(rules.key, "butiksTvLoopSeconds")),
   ]);
   const channel = flow === "butikstv" ? "Butiks-TV" : "Storbild";
   if (!["Båda", channel].includes(config?.channels))
@@ -71,7 +78,14 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400 });
   if (!snapshot) throw createError({ statusCode: 503 });
   try {
-    const rows = await readOccupancy(db, stores, period, selection, role);
+    const rows = await readOccupancy(
+      db,
+      stores,
+      period,
+      selection,
+      role,
+      loop?.value,
+    );
     return { updatedAt: snapshot.updatedAt, period, rows };
   } catch (error) {
     if (error instanceof RangeError) throw createError({ statusCode: 400 });

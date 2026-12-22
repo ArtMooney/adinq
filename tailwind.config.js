@@ -1,5 +1,37 @@
 import plugin from "tailwindcss/plugin";
 
+// Scoped to the staff workspace. The toolbar uses the dark palette in both themes.
+function officeTheme(dark) {
+  return {
+    "--paper": dark ? "#172338" : "#fff",
+    "--tint": dark ? "#101b2f" : "#f8fafc",
+    "--ink": dark ? "#f8fafc" : "#0f172a",
+    "--muted": dark ? "#cbd5e1" : "#475569",
+    "--line": dark ? "#40506a" : "#dbe3ee",
+    "--secondary": dark ? "#263650" : "#f8fafc",
+    "--selection": dark ? "#512334" : "#fff1f2",
+    "--selected-ink": dark ? "#fecdd3" : "#be123c",
+    // The existing shared form uses Tailwind's neutral and status colors.
+    "--color-neutral-300": "var(--muted)",
+    "--color-neutral-400": "var(--muted)",
+    "--color-neutral-800": "var(--paper)",
+    "--color-neutral-900": "var(--paper)",
+    "--color-emerald-200": dark ? "#6ee7b7" : "#047857",
+    "--color-emerald-100": "var(--color-emerald-200)",
+    "--color-emerald-300": "var(--color-emerald-200)",
+    "--color-amber-200": dark ? "#fde68a" : "#92400e",
+    "--color-amber-100": "var(--color-amber-200)",
+    "--color-amber-300": "var(--color-amber-200)",
+    "--color-orange-200": "var(--color-amber-200)",
+    "--color-red-300": dark ? "#fda4af" : "#be123c",
+    "--color-red-200": "var(--color-red-300)",
+    "--color-red-400": "var(--color-red-300)",
+    "--color-sky-200": dark ? "#7dd3fc" : "#0369a1",
+    color: "var(--ink)",
+    colorScheme: dark ? "dark" : "light",
+  };
+}
+
 export default {
   content: ["./index.html", "./src/**/*.{vue,js,ts,jsx,tsx}"],
   theme: {
@@ -11,6 +43,96 @@ export default {
     },
   },
   plugins: [
+    plugin(function ({ addBase, addComponents }) {
+      addComponents({
+        ".picker-panel": {
+          "@apply rounded-2xl border border-(--line) bg-(--paper) shadow-[0_2px_4px_#0f172a06]":
+            {},
+        },
+      });
+      addBase({
+        "@media screen": {
+          "body:has(.picker-office)": { "@apply max-w-none bg-slate-100": {} },
+          "body:has(.office-dark)": { "@apply bg-[#0b1120]": {} },
+          "body:has(.picker-office) #navbar, .picker-office ~ div": {
+            "@apply hidden!": {},
+          },
+          "div:has(> .picker-office)": { "@apply bg-inherit!": {} },
+          ".picker-office": {
+            ...officeTheme(false),
+            "--font-heading": "var(--font-body)",
+            "--text-sm": "0.8125rem",
+            "--text-sm--line-height": "1.55",
+            "--action": "#c90020",
+            "--primary": "var(--action)",
+            "--primary-hover": "#a00019",
+            "@apply text-[0.875rem]": {},
+          },
+          ".picker-office.office-dark, .picker-office .office-tools":
+            officeTheme(true),
+          ".picker-office .office-tools": {
+            "--primary": "#047857",
+            "--primary-hover": "#065f46",
+          },
+          ".picker-office :is(h1,h2,h3,.h3,.h4,.h5)": {
+            "@apply font-body font-semibold leading-[1.35] wrap-anywhere": {},
+          },
+          ".picker-office :is(.h2,.h3)": {
+            "@apply text-xl leading-[1.35]": {},
+          },
+          ".picker-office :is(.h4,.h5)": {
+            "@apply text-base leading-[1.35]": {},
+          },
+          ".picker-office :is(label,summary,dialog,button.transparent)": {
+            "@apply text-(--ink)": {},
+          },
+          ".picker-office :is(input:not([type=checkbox],[type=radio]),select,textarea)":
+            {
+              "--color-neutral-900": "var(--tint)",
+              "@apply max-w-full rounded-[0.55rem] border border-(--line) bg-(--tint) py-2 text-base text-(--ink) outline-none placeholder:text-(--muted)/85 lg:text-[0.8125rem]":
+                {},
+            },
+          ".picker-office select": { "@apply truncate pl-2.5 pr-8": {} },
+          ".picker-office :is(input[type=checkbox],input[type=radio])": {
+            "@apply size-4 shrink-0 appearance-auto accent-(--action) outline-none":
+              {},
+          },
+          ".picker-office button": {
+            "@apply min-h-10 rounded-[0.55rem] py-2 text-[0.78rem] font-medium leading-[1.35] duration-150 lg:min-h-0":
+              {},
+          },
+          ".picker-office button.secondary": {
+            "@apply bg-(--secondary) text-(--ink) outline -outline-offset-1 outline-(--line) hover:outline-(--muted)":
+              {},
+          },
+          ".picker-office button.white": {
+            "@apply bg-(--primary) text-white hover:bg-(--primary-hover) disabled:bg-(--line)":
+              {},
+          },
+          ".picker-office button:disabled": {
+            "@apply text-(--muted) opacity-65": {},
+          },
+          ".picker-office button:is(.secondary,.transparent,.white):disabled": {
+            "@apply bg-(--secondary) text-(--muted) outline-(--line)": {},
+          },
+          ".picker-office :is(input,textarea,select,button,summary,a):focus-visible":
+            {
+              "@apply outline-2 outline-offset-2 outline-sky-500": {},
+            },
+        },
+        "@media print": {
+          "body:has(#prisvaljare), body:has(#prisvaljare) :is(#__nuxt, #__nuxt > div), div:has(> #prisvaljare)":
+            {
+              "@apply block! min-h-0! bg-white! [page:picker]": {},
+            },
+          "#prisvaljare :is(h1,h2,h3)": {
+            "@apply mb-[5pt] break-after-avoid font-[Arial,sans-serif] text-[13pt] leading-[1.25] font-bold":
+              {},
+          },
+          "#prisvaljare h1": { "@apply text-[17pt]": {} },
+        },
+      });
+    }),
     plugin(function ({ addBase }) {
       addBase({
         body: {

@@ -178,7 +178,25 @@ export async function sendBooking(request) {
         replyTo: contact.email,
       })
     : undefined;
-  await requireDelivery(mail, mail.to, subject, message, contact.email);
+  if (request.offerHash) {
+    const claimed = await db.get(sql`UPDATE price_picker_offers
+      SET order_ref=${reference}, ordered_at=${Date.now()}, order_mode=${binding ? "order" : "enquiry"}
+      WHERE token_hash=${request.offerHash} AND revision=${request.offerRevision}
+        AND order_ref IS NULL AND expires_at>${Date.now()} RETURNING order_ref`);
+    if (!claimed)
+      throw createError({
+        statusCode: 409,
+        message: "Offerten har ändrats eller redan använts.",
+      });
+  }
+  try {
+    await requireDelivery(mail, mail.to, subject, message, contact.email);
+  } catch (error) {
+    if (request.offerHash)
+      await db.run(sql`UPDATE price_picker_offers SET order_ref=NULL, ordered_at=NULL, order_mode=NULL
+        WHERE token_hash=${request.offerHash} AND order_ref=${reference}`);
+    throw error;
+  }
   const confirmation = binding
     ? "Tack för din beställning. Du har godkänt ADinQ:s allmänna villkor och bekräftat din behörighet."
     : "Tack för din förfrågan! Vi återkommer till dig. Ingen bokning har gjorts.";

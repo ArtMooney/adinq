@@ -1,5 +1,23 @@
 <template>
   <div class="space-y-6 text-sm">
+    <div
+      v-if="tv && !willys && !fixed"
+      class="flex flex-wrap gap-2"
+      role="group"
+      aria-label="Snabbval för kampanjlängd"
+    >
+      <button
+        v-for="n in [1, 3, 6, 12]"
+        :key="n"
+        type="button"
+        class="px-3"
+        :class="period.months === n ? 'white' : 'secondary'"
+        :aria-pressed="period.months === n"
+        @click="period.months = n"
+      >
+        {{ n }} {{ n === 1 ? "månad" : "månader" }}
+      </button>
+    </div>
     <div class="grid gap-5 sm:grid-cols-2">
       <PricePickerDateField
         v-model="start"
@@ -81,7 +99,11 @@
       </label>
       <label v-if="hasMonths"
         >{{ tv ? "Kampanjlängd" : "Period för inomhusskärm" }}
-        <select v-model="period.months" class="mt-2 bg-neutral-900">
+        <select
+          v-model="period.months"
+          :disabled="fixed"
+          class="mt-2 bg-neutral-900"
+        >
           <option v-for="n in [1, 3, 6, 12]" :key="n" :value="n">
             {{ n }} {{ n === 1 ? "månad" : "månader" }}
           </option>
@@ -158,7 +180,11 @@
         :weeks="period.pick === 'weeks'"
       />
     </div>
-    <div v-if="tv">
+    <div v-if="fixed" class="text-sm">
+      Filmlängden är {{ period.seconds }} sekunder. Välj bort fastpriset i
+      säljpanelen för att ändra längd eller schema.
+    </div>
+    <div v-else-if="tv">
       <h3 class="h5">Filmlängd</h3>
       <p v-if="willys && willysPrices" class="mb-3 text-xs text-neutral-300">
         Rikspaketets pris för valda dagar, före rabatt och exklusive material
@@ -227,6 +253,8 @@
           type="number"
           :value="willys ? period.willysCustomSeconds : period.seconds"
           @input="setSeconds($event.target)"
+          @blur="clampSeconds($event.target)"
+          inputmode="decimal"
           min="5"
           :max="maxSeconds"
           step="0.5"
@@ -239,6 +267,57 @@
       <p class="text-xs text-neutral-300">
         Med dina val kan filmen vara högst {{ maxSeconds }} sekunder.
       </p>
+      <fieldset
+        v-if="role === 'admin' && loop && !willys"
+        class="office:border-(--line) mt-4 space-y-3 rounded border border-white/20 p-4"
+      >
+        <legend class="px-2 font-semibold">Visningsandel för Butiks-TV</legend>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            v-for="[value, label] in [
+              ['quarter', 'Kvart'],
+              ['half', 'Halv'],
+              ['', 'Hel'],
+              ['double', 'Dubbel'],
+            ]"
+            :key="value"
+            class="px-3"
+            type="button"
+            :class="(options.tvSov || '') === value ? 'white' : 'secondary'"
+            :aria-pressed="(options.tvSov || '') === value"
+            @click="options.tvSov = value"
+          >
+            {{ label }}
+          </button>
+          <label class="mb-0 flex items-center gap-2"
+            >Egen andel (%)
+            <input
+              type="number"
+              inputmode="decimal"
+              min="0.05"
+              max="50"
+              step="0.01"
+              class="w-24"
+              placeholder="%"
+              :value="typeof options.tvSov === 'number' ? options.tvSov : ''"
+              @change="setShare($event.target)"
+            />
+          </label>
+        </div>
+        <p v-if="share" class="font-semibold">
+          {{ share.label }} ·
+          {{
+            share.pricePercent.toLocaleString("sv-SE", {
+              maximumFractionDigits: 2,
+            })
+          }}
+          % av ordinarie pris
+        </p>
+        <p class="text-xs text-neutral-300">
+          Andelen styr hur ofta filmen visas. Egen andel anges i procent av hela
+          slingan ({{ loop }} s), begränsad till 0,05–5 gånger normal visning.
+        </p>
+      </fieldset>
       <div
         v-if="
           limited.length || restricted.length || (willys && period.seconds > 15)
@@ -281,7 +360,7 @@
 </template>
 <script>
 import { campaignEnd, periodLength, startField } from "~/utils/pricePicker.js";
-import { maxCampaignDays } from "#shared/price-picker/schedule.js";
+import { maxCampaignDays, tvShare } from "#shared/price-picker/schedule.js";
 export default {
   data: () => ({ maxCampaignDays }),
   computed: {
@@ -371,6 +450,21 @@ export default {
       )
         this.start = this.pickedDates[0];
     },
+    clampSeconds(input) {
+      const n = input.valueAsNumber;
+      const value = Number.isFinite(n)
+        ? Math.min(this.maxSeconds, Math.max(5, Math.round(n * 2) / 2))
+        : Math.min(this.maxSeconds, 10);
+      input.value = String(value);
+      this.setSeconds(input);
+    },
+    setShare(input) {
+      const n = input.valueAsNumber;
+      this.options.tvSov = Number.isFinite(n)
+        ? Math.min(50, Math.max(0.05, Math.round(n * 100) / 100))
+        : "";
+      input.value = String(this.options.tvSov);
+    },
     setSeconds(input) {
       const seconds = input.value === "" ? "" : input.valueAsNumber;
       this.period.seconds = seconds;
@@ -387,7 +481,14 @@ export default {
     },
     sov(seconds) {
       return (
-        ((seconds * 100) / this.loop).toLocaleString("sv-SE", {
+        (
+          (seconds *
+            100 *
+            (this.options?.tvSov && seconds > 0
+              ? tvShare({ tvSov: this.options.tvSov, seconds }, this.loop).ratio
+              : 1)) /
+          this.loop
+        ).toLocaleString("sv-SE", {
           maximumFractionDigits: 2,
         }) + " % SoV"
       );
@@ -395,6 +496,9 @@ export default {
   },
   props: {
     role: String,
+    options: Object,
+    fixed: Boolean,
+    share: Object,
     money: Function,
     willysPrices: Object,
     loop: Number,

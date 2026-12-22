@@ -1,5 +1,7 @@
 <template>
-  <details class="col-span-full rounded border border-white/25 p-4 text-sm">
+  <details
+    class="office:border-(--line) col-span-full rounded border border-white/25 p-4 text-sm"
+  >
     <summary class="cursor-pointer font-semibold">
       ADinQ:s allmänna villkor
     </summary>
@@ -19,6 +21,7 @@
         $emit('print', {
           title: 'ADinQ:s allmänna villkor',
           text: termsText,
+          terms: true,
         })
       "
     >

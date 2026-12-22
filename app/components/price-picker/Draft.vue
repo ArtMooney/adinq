@@ -1,9 +1,15 @@
 <template>
   <div
     v-if="hasSelection || saved || error"
-    class="mb-6 flex flex-wrap items-center justify-between gap-3 rounded border border-white/20 px-4 py-3 text-sm print:hidden"
+    class="office:border-(--line) office:mb-4 office:rounded-[0.875rem] office:bg-(--paper) office:py-2 mb-6 flex flex-wrap items-center justify-between gap-3 rounded border border-white/20 px-4 py-3 text-sm print:hidden"
   >
-    <div class="space-y-1">
+    <div
+      class="space-y-1"
+      :class="{
+        'office:flex office:flex-wrap office:items-center office:gap-x-4 office:space-y-0':
+          hasSelection,
+      }"
+    >
       <p v-if="saved" class="font-medium" role="status">
         {{ current ? "Utkast sparat" : "Sparat utkast" }} ·
         {{
@@ -13,11 +19,17 @@
           })
         }}
       </p>
-      <p class="text-xs text-neutral-300">
+      <p
+        class="text-xs text-neutral-300"
+        :class="{ 'office:hidden': hasSelection }"
+      >
         Ett utkast sparas i den här webbläsaren i 30 dagar, utan
         kontaktuppgifter.
       </p>
-      <label v-if="hasSelection" class="mt-2 flex items-center gap-2 text-xs">
+      <label
+        v-if="hasSelection"
+        class="office:my-0 mt-2 flex items-center gap-2 text-xs"
+      >
         <input v-model="automatic" type="checkbox" @change="preference" />Spara
         ändringar automatiskt
       </label>

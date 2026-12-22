@@ -11,8 +11,10 @@ import IconLock from "~icons/heroicons/lock-closed";
       <IconLock class="size-4" /> Intern inloggning
     </button>
     <div v-else class="flex flex-wrap items-center justify-center gap-3">
-      {{ identity.name }} ·
-      {{ identity.role === "admin" ? "Administratör" : "Säljare" }}
+      <span v-if="!compact"
+        >{{ identity.name }} ·
+        {{ identity.role === "admin" ? "Administratör" : "Säljare" }}</span
+      >
       <button
         class="secondary px-3 py-2"
         :disabled="busy"
@@ -24,7 +26,7 @@ import IconLock from "~icons/heroicons/lock-closed";
     <p v-if="error && identity.role !== 'customer'" role="alert">{{ error }}</p>
     <dialog
       ref="login"
-      class="m-auto w-md max-w-[94vw] rounded bg-neutral-900 p-6 text-white backdrop:bg-black/80"
+      class="office:text-(--ink) m-auto w-md max-w-[94vw] rounded bg-neutral-900 p-6 text-white backdrop:bg-black/80"
       aria-labelledby="login-title"
       @close="reset"
     >
@@ -83,6 +85,7 @@ import IconLock from "~icons/heroicons/lock-closed";
 <script>
 export default {
   props: {
+    compact: Boolean,
     identity: { type: Object, required: true },
     request: { type: Function, required: true },
   },

@@ -1,7 +1,7 @@
 <template>
   <div class="text-sm">
     <h2 class="h5">Materialkrav per plats</h2>
-    <ul class="divide-y divide-white/15">
+    <ul class="office:divide-(--line) divide-y divide-white/15">
       <li v-for="store in stores" :key="store.id" class="space-y-1 py-3">
         <p class="font-medium">{{ store.name }}</p>
         <PricePickerScreenFacts

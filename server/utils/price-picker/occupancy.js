@@ -4,6 +4,7 @@ import {
   activePlan,
   activeNumbers,
   shareRatio,
+  tvShare,
   epoch,
   rangeFor,
   screenWeeks,
@@ -86,12 +87,13 @@ async function dailyStats(db, players, period, today, masks) {
 
 const round = (n) => Math.round(n * 10) / 10;
 
-export function occupancyStats(store, base, selection, role) {
+export function occupancyStats(store, base, selection, role, tvLoop) {
   const tv = store.mediaType === "butikstv";
   const loop =
     store.loopSeconds || (store.playerId.includes("AQVPLY") ? 120 : 300);
   const seconds = tv
-    ? Math.min(selection.seconds, maxFilmSeconds([store], role))
+    ? Math.min(selection.seconds, maxFilmSeconds([store], role)) *
+      tvShare(selection, tvLoop).ratio
     : store.spotLength * shareRatio(store, selection);
   const added = (seconds * 100) / loop;
   const today = base.today;
@@ -108,7 +110,9 @@ export function occupancyStats(store, base, selection, role) {
     average: base.days ? round(average) : null,
     peak: base.days ? round(peak) : null,
     over,
-    low: base.days > 0 && peak < 80 && average < 30,
+    ...(!tv || role === "admin"
+      ? { low: base.days > 0 && peak < 80 && average < 30 }
+      : {}),
     color: over
       ? "red"
       : today == null
@@ -121,7 +125,14 @@ export function occupancyStats(store, base, selection, role) {
   };
 }
 
-export async function readOccupancy(db, stores, period, selection, role) {
+export async function readOccupancy(
+  db,
+  stores,
+  period,
+  selection,
+  role,
+  tvLoop,
+) {
   const players = {};
   const rows = {};
   for (const store of stores) {
@@ -178,7 +189,7 @@ export async function readOccupancy(db, stores, period, selection, role) {
   const byId = new Map(stores.map((s) => [s.id, s]));
   for (const base of bases)
     rows[base.id] = {
-      ...occupancyStats(byId.get(base.id), base, selection, role),
+      ...occupancyStats(byId.get(base.id), base, selection, role, tvLoop),
       ...(counts[base.id] ? { activeDays: counts[base.id] } : {}),
       ...(periodLabels.has(base.id)
         ? { periods: periodLabels.get(base.id) }

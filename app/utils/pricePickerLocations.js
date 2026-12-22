@@ -1,4 +1,4 @@
-import { dailyViews } from "#shared/price-picker/schedule.js";
+import { willysLocation } from "#shared/price-picker/schedule.js";
 import { distanceKm, hasPosition } from "./occupancy.js";
 
 export function cityDistances(stores, city) {
@@ -53,12 +53,16 @@ export function willysPackage(stores, previewCampaign) {
   return {
     publicOnly,
     ids: stores
-      .filter((s) => s.chain === "Willys" && (!publicOnly || !s.internal))
+      .filter(
+        (s) =>
+          (s.willysEligible ?? willysLocation(s)) &&
+          (!publicOnly || !s.internal),
+      )
       .map((s) => s.id),
   };
 }
 
-export function quickPackages(stores, flow, staff) {
+export function quickPackages(stores, flow) {
   const led = (s) => s.mediaType === "storbild_led";
   const localLed = (s) => led(s) && s.city === "Eskilstuna";
   const groups =
@@ -72,25 +76,11 @@ export function quickPackages(stores, flow, staff) {
           ],
           ["Alla prissatta", (s) => led(s) || s.mediaType === "golftv"],
         ]
-      : staff
-        ? [["Power Pictures", (s) => /^PP\s*-/i.test(s.name)]]
-        : [];
+      : [];
   return groups
     .map(([name, matches]) => ({
       name,
       ids: stores.filter(matches).map((s) => s.id),
     }))
     .filter((group) => group.ids.length);
-}
-
-export function campaignReach(stores, halfSov, shares) {
-  const weekly = stores.reduce((sum, s) => sum + (s.footfall || 0), 0);
-  return {
-    monthly: Math.round(weekly * 4.33),
-    missing: stores.filter((s) => !s.footfall).length,
-    views: stores.reduce(
-      (sum, s) => sum + dailyViews(s, { halfSov, shares }),
-      0,
-    ),
-  };
 }

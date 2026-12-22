@@ -20,7 +20,10 @@
         </li>
       </ul>
     </div>
-    <details :open="expanded" class="rounded border border-white/20 p-4">
+    <details
+      :open="expanded"
+      class="office:border-(--line) rounded border border-white/20 p-4"
+    >
       <summary class="cursor-pointer font-semibold">
         Beläggning för valda platser
       </summary>
@@ -35,7 +38,9 @@
       <p class="my-2 text-xs text-neutral-300">
         Snitt och topp inkluderar kampanjen för de dagar som har data.
       </p>
-      <ul class="max-h-80 divide-y divide-white/15 overflow-auto">
+      <ul
+        class="office:divide-(--line) max-h-80 divide-y divide-white/15 overflow-auto"
+      >
         <li
           v-for="{ store, row } in entries"
           :key="store.id"
