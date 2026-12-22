@@ -249,6 +249,10 @@
               : "Förfrågan är inte bindande. ADinQ återkommer."
           }}
         </p>
+        <p v-else-if="pending">
+          Inskicket är ännu inte bekräftat. Ladda om sidan om en stund eller
+          kontakta ADinQ.
+        </p>
         <p v-else-if="used">
           En förfrågan eller beställning har redan skickats för den här
           offerten.
@@ -263,6 +267,7 @@ export default {
   props: {
     sheet: { type: Object, required: true },
     confirmation: Object,
+    pending: Boolean,
     used: Boolean,
     schedule: Array,
   },

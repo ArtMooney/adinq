@@ -26,7 +26,8 @@ export default defineEventHandler(async (event) => {
     : await validatePickerSelection(db, await pickerIdentity(event, db), body);
   if (
     request.offerHash &&
-    (request.view.used || request.offerRevision !== (body.offerRevision ?? 1))
+    (request.offerClaimed ||
+      request.offerRevision !== (body.offerRevision ?? 1))
   )
     throw createError({
       statusCode: 409,

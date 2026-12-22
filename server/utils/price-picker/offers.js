@@ -174,7 +174,7 @@ async function readRecord(event, db, config, token) {
     invalidPickerLink();
   const hash = await pickerHash(token);
   const row = await db.get(sql`
-    SELECT sealed, owner, revision, order_ref AS orderRef
+    SELECT sealed, owner, revision, order_ref AS orderRef, order_mode AS orderMode
     FROM price_picker_offers WHERE token_hash=${hash} AND expires_at>${Date.now()}
   `);
   if (!row) invalidPickerLink();
@@ -252,7 +252,8 @@ export async function manageOffers(event, db, config, identity, body) {
     throw createError({ statusCode: 403 });
   if (row.revision !== revision) conflict();
   if (body.action === "deleteOffer") {
-    if ((body.orderRef ?? null) !== row.orderRef) conflict();
+    if (row.orderMode === "pending" || (body.orderRef ?? null) !== row.orderRef)
+      conflict();
     const removed = await db.get(sql`DELETE FROM price_picker_offers
       WHERE token_hash=${data.tokenHash} AND revision=${revision} AND owner=${row.owner}
       AND order_ref IS ${row.orderRef} RETURNING token_hash`);
@@ -383,7 +384,7 @@ export async function createOffer(event, config, request) {
 }
 
 export async function openOffer(event, db, config, token) {
-  const { data, revision, orderRef } = await readRecord(
+  const { data, revision, orderRef, orderMode } = await readRecord(
     event,
     db,
     config,
@@ -409,9 +410,11 @@ export async function openOffer(event, db, config, token) {
     offerRef: ref,
     offerHash: data.tokenHash,
     offerRevision: revision,
+    offerClaimed: !!orderRef,
     view: {
       revision,
-      used: !!orderRef,
+      pending: orderMode === "pending",
+      used: !!orderRef && orderMode !== "pending",
       provisional: !data.campaign.selection.materials?.length,
       document,
       sheet: data.sheet,

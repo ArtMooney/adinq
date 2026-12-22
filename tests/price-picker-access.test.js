@@ -2802,6 +2802,90 @@ test("Admins visningsandel räknas likadant i beläggning, offert och utkast", a
   await assert.rejects(call(body, { cookie }, quote), { statusCode: 400 });
 });
 
+test("En offert är låst men inte beställd förrän Mailgun har bekräftat inskicket", async (t) => {
+  const { call, sql, code } = setup(t);
+  sql.exec(
+    "UPDATE price_picker_settings SET booking_mode='Bindande beställning'",
+  );
+  const { cookie } = await call(login(await code()));
+  const {
+    data: { token, revision },
+  } = await call(
+    { ...proposal, action: "saveOffer", until },
+    { cookie },
+    campaign,
+  );
+  const request = {
+    offerToken: token,
+    offerRevision: revision,
+    expectedTotal: proposal.expectedTotal,
+    binding: true,
+    contact: { ...contact, terms: true, authorized: true, termsVersion },
+  };
+  const entry = async () =>
+    (await call({ action: "listOffers" }, { cookie }, campaign)).data.offers[0];
+  const view = async () =>
+    (await call({ action: "openOffer", token }, {}, campaign)).data;
+  const started = Promise.withResolvers();
+  const delivery = Promise.withResolvers();
+  globalThis.$fetch = async () => {
+    started.resolve();
+    return delivery.promise;
+  };
+  const sending = call(request, {}, booking);
+  await started.promise;
+  const pending = await entry();
+  assert.equal(pending.orderMode, "pending");
+  assert.equal(pending.orderedAt, null);
+  const current = await view();
+  assert.equal(current.pending, true);
+  assert.equal(current.used, false);
+  assert.equal(current.canRequest, false);
+  await assert.rejects(call(request, {}, booking), { statusCode: 409 });
+  await assert.rejects(
+    call(
+      { action: "deleteOffer", token, revision, orderRef: pending.orderRef },
+      { cookie },
+      campaign,
+    ),
+    { statusCode: 409 },
+  );
+  delivery.resolve({ id: "sent" });
+  const { data: receipt } = await sending;
+  const sent = await entry();
+  assert.equal(sent.orderRef, receipt.reference);
+  assert.equal(sent.orderMode, "order");
+  assert.ok(sent.orderedAt);
+  assert.equal((await view()).used, true);
+});
+
+test("Fel vid statusuppdatering efter leverans får inte orsaka ett nytt inskick", async (t) => {
+  const { call, sql, code } = setup(t);
+  const { cookie } = await call(login(await code()));
+  const { data: offer } = await call(
+    { ...proposal, action: "saveOffer", until },
+    { cookie },
+    campaign,
+  );
+  sql.exec(`CREATE TRIGGER fail_status BEFORE UPDATE OF ordered_at ON price_picker_offers
+    WHEN NEW.ordered_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'offline'); END`);
+  const request = {
+    offerToken: offer.token,
+    expectedTotal: offer.total,
+    contact,
+  };
+  const { data: receipt } = await call(request, {}, booking);
+  assert.equal(receipt.confirmed, true);
+  const row = sql
+    .prepare("SELECT order_ref,order_mode FROM price_picker_offers")
+    .get();
+  assert.deepEqual(row, {
+    order_ref: receipt.reference,
+    order_mode: "pending",
+  });
+  await assert.rejects(call(request, {}, booking), { statusCode: 409 });
+});
+
 test("Misslyckad leverans till ADinQ lämnar offerten öppen. Kvittoproblem öppnar den inte igen", async (t) => {
   const { call, sql, code } = setup(t);
   const { cookie } = await call(login(await code()));

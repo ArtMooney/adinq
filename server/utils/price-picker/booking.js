@@ -180,7 +180,7 @@ export async function sendBooking(request) {
     : undefined;
   if (request.offerHash) {
     const claimed = await db.get(sql`UPDATE price_picker_offers
-      SET order_ref=${reference}, ordered_at=${Date.now()}, order_mode=${binding ? "order" : "enquiry"}
+      SET order_ref=${reference}, order_mode='pending'
       WHERE token_hash=${request.offerHash} AND revision=${request.offerRevision}
         AND order_ref IS NULL AND expires_at>${Date.now()} RETURNING order_ref`);
     if (!claimed)
@@ -193,9 +193,22 @@ export async function sendBooking(request) {
     await requireDelivery(mail, mail.to, subject, message, contact.email);
   } catch (error) {
     if (request.offerHash)
-      await db.run(sql`UPDATE price_picker_offers SET order_ref=NULL, ordered_at=NULL, order_mode=NULL
-        WHERE token_hash=${request.offerHash} AND order_ref=${reference}`);
+      await db.run(sql`UPDATE price_picker_offers SET order_ref=NULL, order_mode=NULL
+        WHERE token_hash=${request.offerHash} AND order_ref=${reference} AND order_mode='pending'`);
     throw error;
+  }
+  if (request.offerHash) {
+    // Mailgun har tagit emot ärendet. Behåll låset även om statusen inte kan sparas.
+    try {
+      await db.run(sql`UPDATE price_picker_offers
+        SET ordered_at=${Date.now()}, order_mode=${binding ? "order" : "enquiry"}
+        WHERE token_hash=${request.offerHash} AND order_ref=${reference} AND order_mode='pending'`);
+    } catch {
+      console.error(
+        "Kunde inte bekräfta offertstatus för levererat ärende",
+        reference,
+      );
+    }
   }
   const confirmation = binding
     ? "Tack för din beställning. Du har godkänt ADinQ:s allmänna villkor och bekräftat din behörighet."

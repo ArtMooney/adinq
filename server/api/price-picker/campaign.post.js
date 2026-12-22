@@ -69,7 +69,7 @@ export default defineEventHandler(async (event) => {
     return {
       ...offer.view,
       canRequest:
-        !offer.view.used &&
+        !offer.offerClaimed &&
         !offer.view.provisional &&
         validLeadTime(offer.quote),
     };
@@ -183,7 +183,7 @@ export default defineEventHandler(async (event) => {
       offer.identity.role !== identity.role
     )
       throw createError({ statusCode: 403 });
-    if (offer.offerRevision !== (body.revision ?? 1) || offer.view.used)
+    if (offer.offerRevision !== (body.revision ?? 1) || offer.offerClaimed)
       throw createError({
         statusCode: 409,
         message: "Öppna den aktuella offerten innan du skickar den.",

@@ -215,6 +215,7 @@ useHead({
             v-if="sharedOffer.sheet"
             :sheet="sharedOffer.sheet"
             :schedule="sharedOffer.schedule"
+            :pending="sharedOffer.pending"
             :used="sharedOffer.used"
             :confirmation="offerReceipt"
           />
@@ -271,6 +272,13 @@ useHead({
                 @submit="requestOffer"
               />
             </template>
+            <p
+              v-else-if="!offerReceipt && sharedOffer.pending"
+              v-show="!sharedOffer.sheet"
+            >
+              Inskicket är ännu inte bekräftat. Ladda om sidan om en stund eller
+              kontakta ADinQ.
+            </p>
             <p
               v-else-if="!offerReceipt && sharedOffer.used"
               v-show="!sharedOffer.sheet"
@@ -1848,6 +1856,8 @@ export default {
         });
         if (this.campaignVersion !== version) return;
         if (context !== this.offerContext) {
+          // Behåll senare ändringar i formuläret men jämför dem med den sparade versionen.
+          this.activeOffer = { ...offer, context };
           this.offerMessage =
             "Offerten finns i Sparade offerter. Senare ändringar ingår inte.";
           return;

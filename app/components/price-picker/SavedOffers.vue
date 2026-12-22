@@ -93,7 +93,14 @@ import IconClose from "~icons/heroicons/x-mark";
               {{ offer.until }}
             </p>
             <p
-              v-if="offer.orderRef"
+              v-if="offer.orderMode === 'pending'"
+              class="text-xs text-amber-200"
+            >
+              Inskick ej bekräftat · {{ offer.orderRef }} · Uppdatera listan.
+              Kontakta support om statusen kvarstår.
+            </p>
+            <p
+              v-else-if="offer.orderRef"
               class="text-xs font-semibold text-emerald-200"
             >
               {{
@@ -124,7 +131,7 @@ import IconClose from "~icons/heroicons/x-mark";
               }}
             </button>
             <button
-              :disabled="busy"
+              :disabled="busy || offer.orderMode === 'pending'"
               :aria-label="'Radera ' + offer.ref"
               class="p-2 text-red-400"
               @click="remove(offer)"
