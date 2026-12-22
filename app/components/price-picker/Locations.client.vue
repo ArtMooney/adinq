@@ -144,8 +144,10 @@ const chainLogos = new Map([
         :options="{ scrollWheelZoom: false }"
         @ready="fitMap"
       >
+        <!-- OSM kräver Referer. Dela bara sajtens ursprung, även på offertlänkar. -->
         <LTileLayer
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          :options="{ referrerPolicy: 'strict-origin' }"
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           :max-zoom="19"
         />
