@@ -1,26 +1,17 @@
 <template>
   <details
-    class="rounded border border-white/25 bg-neutral-800 p-4 text-sm print:hidden"
+    class="mt-3 border-t border-(--line) pt-2.5 text-xs print:hidden [&_label]:mb-0"
   >
     <summary class="cursor-pointer font-semibold">
-      {{ admin ? "Adminverktyg" : "Säljarverktyg" }}
+      {{ admin ? "Adminverktyg" : "Säljarverktyg" }} · Priser och rabatter
     </summary>
-    <div class="mt-5 grid gap-4 sm:grid-cols-2">
-      <label v-if="campaigns.length"
-        >Kampanj
-        <select v-model="options.campaignId" class="mt-1 bg-neutral-900">
-          <option value="">Ingen kampanj</option>
-          <option v-for="c in campaigns" :key="c.id" :value="c.id">
-            {{ c.name }}
-          </option>
-        </select>
-      </label>
+    <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <div v-if="!options.campaignId">
         <p>Rabatt på sändningstid</p>
         <div class="mt-1 flex gap-2">
           <select
             v-model="discountField"
-            class="w-23 shrink-0 bg-neutral-900"
+            class="w-23 shrink-0"
             aria-label="Rabattyp"
             @change="clearDiscount"
           >
@@ -54,7 +45,11 @@
       /></label>
       <label v-if="hasMonths"
         >Prisbas per månad
-        <select v-model="options.tierMonths" class="mt-1 bg-neutral-900">
+        <select
+          :value="options.tierMonths ?? ''"
+          @change="options.tierMonths = Number($event.target.value) || ''"
+          class="mt-1"
+        >
           <option value="">Automatisk</option>
           <option v-for="n in [1, 3, 6, 12]" :key="n" :value="n">
             {{ n }} mån
@@ -64,7 +59,11 @@
       <template v-if="hasLed">
         <label
           >Prisbas per vecka
-          <select v-model="options.tierWeeks" class="mt-1 bg-neutral-900">
+          <select
+            :value="options.tierWeeks ?? ''"
+            @change="options.tierWeeks = Number($event.target.value) || ''"
+            class="mt-1"
+          >
             <option value="">Automatisk</option>
             <option v-for="n in [1, 4, 10, 12, 20, 26, 52]" :key="n" :value="n">
               {{ n }} v
@@ -100,7 +99,7 @@
       </template>
       <template v-if="admin"
         ><label
-          >Offertens namn<input
+          >Rubrik i kundofferten<input
             class="mt-1 w-full"
             maxlength="80"
             v-model.trim="options.offerLabel"
@@ -138,147 +137,160 @@
         /></label>
       </template>
     </div>
-    <button class="transparent my-4 px-3" @click="$emit('reset')">
-      Återställ prisval
-    </button>
-    <p class="mb-3 text-xs text-neutral-300">
-      Schema, prisbas och visningsandel ligger kvar.
-      <template v-if="admin">Även kampanj och rabatt behålls.</template>
-    </p>
-    <button
-      v-if="!willys && commissionStores.length"
-      class="secondary my-2 px-3"
-      @click="autoCommission"
-    >
-      Sätt provisionsbutiker på Auto
-    </button>
-    <div class="max-h-80 divide-y divide-white/15 overflow-auto">
-      <div
-        v-for="store in stores"
-        :key="store.id"
-        class="flex flex-wrap items-center justify-between gap-2 py-3"
+    <details v-if="stores.length" class="mt-2">
+      <summary class="cursor-pointer">
+        Kalkyl och prisval per plats ({{ stores.length }})
+      </summary>
+      <button class="transparent my-4 px-3" @click="$emit('reset')">
+        Återställ prisval
+      </button>
+      <p class="mb-3 text-xs text-neutral-300">
+        Schema, prisbas och visningsandel ligger kvar.
+        <template v-if="admin">Även kampanj och rabatt behålls.</template>
+      </p>
+      <button
+        v-if="!willys && commissionStores.length"
+        class="secondary my-2 px-3"
+        @click="autoCommission"
       >
-        <div>
-          <p>{{ store.name }}</p>
-          <p v-if="rows[store.id]" class="text-xs text-neutral-300">
-            {{ rows[store.id].hasCommission ? "Provision · " : "" }}
-            <span v-if="rows[store.id].tier"
-              >Prisbas {{ rows[store.id].tier }}
-              {{ store.mediaType === "storbild_led" ? "v" : "mån" }} ·
-            </span>
-            <span v-if="!willys && rows[store.id].unitPrice != null">
-              {{ money(rows[store.id].unitPrice) }}/{{
+        Sätt provisionsbutiker på Auto
+      </button>
+      <div
+        class="office:divide-(--line) max-h-80 divide-y divide-white/15 overflow-auto"
+      >
+        <div
+          v-for="store in stores"
+          :key="store.id"
+          class="flex flex-wrap items-center justify-between gap-2 py-3"
+        >
+          <div>
+            <p>{{ store.name }}</p>
+            <p v-if="rows[store.id]" class="text-xs text-neutral-300">
+              {{ rows[store.id].hasCommission ? "Provision · " : "" }}
+              <span v-if="rows[store.id].tier"
+                >Prisbas {{ rows[store.id].tier }}
+                {{ store.mediaType === "storbild_led" ? "v" : "mån" }} ·
+              </span>
+              <span v-if="!willys && rows[store.id].unitPrice != null">
+                {{ money(rows[store.id].unitPrice) }}/{{
+                  store.mediaType.startsWith("storbild_") ? "vecka" : "månad"
+                }}
+                ·
+              </span>
+              {{
+                rows[store.id].total == null
+                  ? "Enligt separat offert"
+                  : money(rows[store.id].total)
+              }}
+              <span v-if="rows[store.id].tierWarning" class="text-amber-300">
+                · Ändrad prisbas vid provision</span
+              >
+            </p>
+          </div>
+          <PricePickerSignPrice
+            v-if="admin && store.mediaType === 'storbild_offert'"
+            :options="options"
+            :request="request"
+            :id="store.id"
+            :selection="selection"
+          />
+          <template
+            v-else-if="!willys && store.mediaType !== 'storbild_offert'"
+          >
+            <label class="mb-0 text-xs"
+              >Prisbas
+              <select
+                class="mt-1"
+                :value="
+                  options.tiers[store.id] ??
+                  (options.schedules[store.id]?.annualTier ? 'annual' : '')
+                "
+                @change="setTier(store.id, $event.target.value)"
+              >
+                <option
+                  v-if="options.schedules[store.id]?.annualTier"
+                  disabled
+                  value="annual"
+                >
+                  Årspris vid dagväxling
+                </option>
+                <option value="">Gemensam</option>
+                <option value="auto">Auto för platsen</option>
+                <option
+                  v-for="n in store.mediaType === 'storbild_led'
+                    ? rows[store.id]?.weekTiers
+                    : [1, 3, 6, 12]"
+                  :key="n"
+                  :value="n"
+                >
+                  {{ n }} {{ store.mediaType === "storbild_led" ? "v" : "mån" }}
+                </option>
+              </select>
+            </label>
+            <label
+              v-if="store.mediaType === 'storbild_led'"
+              class="mb-0 text-xs"
+              >Visningsandel
+              <select
+                class="mt-1"
+                :value="
+                  typeof options.shares[store.id] === 'number'
+                    ? 'custom'
+                    : options.shares[store.id] || ''
+                "
+                @change="setShare(store, $event.target.value)"
+              >
+                <option value="">Gemensam</option>
+                <option value="quarter">Kvart</option>
+                <option value="half">Halv</option>
+                <option value="full">Hel</option>
+                <option value="double">Dubbel</option>
+                <option
+                  v-if="store.loopSeconds && store.spotLength"
+                  value="custom"
+                >
+                  Egen % av slingan
+                </option>
+              </select>
+              <input
+                v-if="typeof options.shares[store.id] === 'number'"
+                type="number"
+                class="mt-1 w-24"
+                min="0.1"
+                max="50"
+                step="0.01"
+                :value="options.shares[store.id]"
+                aria-label="Önskad visningsandel i procent"
+                @change="
+                  options.shares[store.id] = Math.max(
+                    0.1,
+                    Math.min(50, Number($event.target.value)),
+                  )
+                "
+              />
+              <span
+                v-if="store.loopSeconds && store.spotLength"
+                class="mt-1 block"
+                role="status"
+              >
+                {{ shareInfo(store) }}
+              </span>
+            </label>
+            <label v-if="admin" class="mb-0 text-xs">
+              Kr/{{
                 store.mediaType.startsWith("storbild_") ? "vecka" : "månad"
               }}
-              ·
-            </span>
-            {{
-              rows[store.id].total == null
-                ? "Enligt separat offert"
-                : money(rows[store.id].total)
-            }}
-            <span v-if="rows[store.id].tierWarning" class="text-amber-300">
-              · Ändrad prisbas vid provision</span
-            >
-          </p>
+              <input
+                v-model.number="options.unitPrices[store.id]"
+                type="number"
+                min="0"
+                class="ml-1 w-26 p-2 placeholder:text-neutral-400"
+                :placeholder="rows[store.id]?.unitPrice ?? 'Offert'"
+              /> </label
+          ></template>
         </div>
-        <PricePickerSignPrice
-          v-if="admin && store.mediaType === 'storbild_offert'"
-          :options="options"
-          :request="request"
-          :id="store.id"
-          :selection="selection"
-        />
-        <template v-else-if="!willys && store.mediaType !== 'storbild_offert'">
-          <label class="mb-0 text-xs"
-            >Prisbas
-            <select
-              class="mt-1 bg-neutral-900"
-              :value="
-                options.tiers[store.id] ??
-                (options.schedules[store.id]?.annualTier ? 'annual' : '')
-              "
-              @change="setTier(store.id, $event.target.value)"
-            >
-              <option
-                v-if="options.schedules[store.id]?.annualTier"
-                disabled
-                value="annual"
-              >
-                Årspris vid dagväxling
-              </option>
-              <option value="">Gemensam</option>
-              <option value="auto">Auto för platsen</option>
-              <option
-                v-for="n in store.mediaType === 'storbild_led'
-                  ? rows[store.id]?.weekTiers
-                  : [1, 3, 6, 12]"
-                :key="n"
-                :value="n"
-              >
-                {{ n }} {{ store.mediaType === "storbild_led" ? "v" : "mån" }}
-              </option>
-            </select>
-          </label>
-          <label v-if="store.mediaType === 'storbild_led'" class="mb-0 text-xs"
-            >Visningsandel
-            <select
-              class="mt-1 bg-neutral-900"
-              :value="
-                typeof options.shares[store.id] === 'number'
-                  ? 'custom'
-                  : options.shares[store.id] || ''
-              "
-              @change="setShare(store, $event.target.value)"
-            >
-              <option value="">Gemensam</option>
-              <option value="quarter">Kvart</option>
-              <option value="half">Halv</option>
-              <option value="full">Hel</option>
-              <option value="double">Dubbel</option>
-              <option
-                v-if="store.loopSeconds && store.spotLength"
-                value="custom"
-              >
-                Egen % av slingan
-              </option>
-            </select>
-            <input
-              v-if="typeof options.shares[store.id] === 'number'"
-              type="number"
-              class="mt-1 w-24"
-              min="0.1"
-              max="50"
-              step="0.01"
-              :value="options.shares[store.id]"
-              aria-label="Önskad visningsandel i procent"
-              @change="
-                options.shares[store.id] = Math.max(
-                  0.1,
-                  Math.min(50, Number($event.target.value)),
-                )
-              "
-            />
-            <span
-              v-if="store.loopSeconds && store.spotLength"
-              class="mt-1 block"
-              role="status"
-            >
-              {{ shareInfo(store) }}
-            </span>
-          </label>
-          <label v-if="admin" class="mb-0 text-xs">
-            Kr/{{ store.mediaType.startsWith("storbild_") ? "vecka" : "månad" }}
-            <input
-              v-model.number="options.unitPrices[store.id]"
-              type="number"
-              min="0"
-              class="ml-1 w-26 p-2 placeholder:text-neutral-400"
-              :placeholder="rows[store.id]?.unitPrice ?? 'Offert'"
-            /> </label
-        ></template>
       </div>
-    </div>
+    </details>
   </details>
 </template>
 <script>
@@ -310,11 +322,6 @@ export default {
   computed: {
     admin() {
       return this.catalog.identity.role === "admin";
-    },
-    campaigns() {
-      return this.catalog.campaigns.filter(
-        (c) => c.flow === "all" || c.flow === this.flow,
-      );
     },
     commissionStores() {
       return this.stores.filter(

@@ -1,6 +1,6 @@
 <template>
   <div
-    class="fixed inset-x-0 bottom-0 z-[1100] flex items-center justify-between gap-3 border-t border-white/20 bg-neutral-900 px-4 pt-3 pb-[calc(.75rem+env(safe-area-inset-bottom))] text-sm shadow-lg lg:hidden print:hidden"
+    class="office:border-(--line) fixed inset-x-0 bottom-0 z-[1100] flex items-center justify-between gap-3 border-t border-white/20 bg-neutral-900 px-4 pt-3 pb-[calc(.75rem+env(safe-area-inset-bottom))] text-sm shadow-lg lg:hidden print:hidden"
   >
     <button
       type="button"
@@ -19,7 +19,7 @@
         <s
           v-if="quote.discount && summary.selection.customTotal == null"
           class="mr-1 text-xs text-neutral-300"
-          >{{ summary.money(quote.total + quote.discount) }}</s
+          >{{ summary.money(quote.regularTotal) }}</s
         >
         <strong class="tabular-nums">{{
           !quote.total && quote.quoteCount
@@ -50,7 +50,7 @@
     <slot />
     <dialog
       ref="panel"
-      class="fixed inset-x-0 bottom-0 mx-auto mt-auto mb-0 max-h-[85dvh] w-full max-w-xl rounded-t-lg bg-neutral-800 text-white backdrop:bg-black/60"
+      class="office:text-(--ink) fixed inset-x-0 bottom-0 mx-auto mt-auto mb-0 max-h-[85dvh] w-full max-w-xl rounded-t-lg bg-neutral-800 text-white backdrop:bg-black/60"
       aria-label="Kampanjsammanställning"
       @close="expanded = false"
     >
@@ -68,7 +68,16 @@
         v-bind="summary"
         @extend="$emit('extend', $event)"
         @move="$emit('move', $event)"
-      />
+      >
+        <button
+          v-if="!summary.preview"
+          class="secondary w-full px-3"
+          type="button"
+          @click="showActions"
+        >
+          Prisförslag, PDF och hjälp
+        </button>
+      </PricePickerSummary>
     </dialog>
   </div>
 </template>
@@ -76,7 +85,7 @@
 import { periodLength } from "~/utils/pricePicker.js";
 export default {
   props: { summary: Object },
-  emits: ["extend", "move"],
+  emits: ["extend", "move", "actions"],
   data: () => ({ expanded: false }),
   computed: {
     quote() {
@@ -94,6 +103,10 @@ export default {
     },
   },
   methods: {
+    showActions() {
+      this.$refs.panel.close();
+      this.$emit("actions");
+    },
     open() {
       this.expanded = true;
       this.$refs.panel.showModal();

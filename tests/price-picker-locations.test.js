@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  campaignReach,
   cityDistances,
   filterLocations,
   quickPackages,
   willysPackage,
 } from "../app/utils/pricePickerLocations.js";
+import { campaignMetrics } from "../server/utils/price-picker/schedule.js";
 
 test("Kundvyn återväljer rätt rikspaket utan att lägga till dolda butiker", () => {
   const catalog = [
@@ -26,6 +26,17 @@ test("Kundvyn återväljer rätt rikspaket utan att lägga till dolda butiker", 
     customer,
   );
   assert.deepEqual(willysPackage(catalog, { willys: false }), customer);
+});
+
+test("Rikspaketet följer katalogens urval även när kedjan och butiksprofilen skiljer sig", () => {
+  const catalog = [
+    { id: "900905", chain: "Willys", willysEligible: false },
+    { id: "b", chain: "Övriga", willysEligible: true },
+    { id: "c", chain: "Willys", profile: "Tempo" },
+    { id: "d", chain: "Willys", name: "PP - Willys" },
+    { id: "e", chain: "Övriga", profile: "Willys Hemma" },
+  ];
+  assert.deepEqual(willysPackage(catalog).ids, ["b", "e"]);
 });
 
 const stores = [
@@ -110,22 +121,26 @@ test("Snabbpaket ersätter urvalet med rätt skyltar och räknar inte in offerte
     [["b"], ["b", "c"], ["b", "a"], ["b", "a", "c"]],
   );
   const external = [{ id: "e", name: "PP - Butik" }];
-  assert.deepEqual(quickPackages(external, "butikstv", false), []);
-  assert.deepEqual(quickPackages(external, "butikstv", true)[0].ids, ["e"]);
+  assert.deepEqual(quickPackages(external, "butikstv"), []);
 });
 
 test("Räckvidd är veckobesök gånger 4,33. Halv visningsandel påverkar endast LED-visningar", () => {
-  assert.deepEqual(campaignReach(stores, false), {
+  assert.equal(campaignMetrics([{ ...stores[0], screens: 2 }], {}).screens, 1);
+  assert.equal(campaignMetrics([stores[1]], {}).screens, 2);
+  assert.deepEqual(campaignMetrics(stores, {}), {
+    screens: 7,
     monthly: 5456,
     missing: 1,
     views: 731,
   });
-  assert.deepEqual(campaignReach(stores, true), {
+  assert.deepEqual(campaignMetrics(stores, { halfSov: true }), {
+    screens: 7,
     monthly: 5456,
     missing: 1,
     views: 426,
   });
-  assert.deepEqual(campaignReach([stores[3]], false), {
+  assert.deepEqual(campaignMetrics([stores[3]], {}), {
+    screens: 3,
     monthly: 0,
     missing: 1,
     views: 0,

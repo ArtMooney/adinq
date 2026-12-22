@@ -3,7 +3,7 @@
     <label class="block"
       >Kundens e-postadress
       <input
-        v-model.trim="contact.email"
+        v-model.trim="recipient"
         class="mt-1 w-full"
         type="email"
         required
@@ -12,7 +12,7 @@
     </label>
     <button
       class="white w-full px-3"
-      :disabled="disabled || offer.busy || !contact.email || sent"
+      :disabled="disabled || offer.busy || !recipient || sent"
     >
       {{ offer.busy ? "Skickar …" : "Skicka offert till kund" }}
     </button>
@@ -33,17 +33,17 @@ export default {
     disabled: Boolean,
   },
   emits: ["reload"],
+  data() {
+    return { recipient: this.contact.email || "" };
+  },
   computed: {
     sent() {
-      return this.offer.sentTo && this.offer.sentTo === this.contact.email;
+      return this.offer.sentTo && this.offer.sentTo === this.recipient;
     },
   },
   methods: {
     async send() {
-      const {
-        offer,
-        contact: { email },
-      } = this;
+      const { offer, recipient: email } = this;
       if (this.disabled || this.sent || offer.busy || !email) return;
       offer.error = "";
       offer.busy = true;
@@ -51,6 +51,7 @@ export default {
         await this.request("campaign", {
           action: "emailOffer",
           token: offer.token,
+          revision: offer.revision,
           email,
         });
         offer.sentTo = email;

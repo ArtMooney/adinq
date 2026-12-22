@@ -13,7 +13,7 @@
   <dialog
     ref="help"
     aria-labelledby="picker-help-title"
-    class="fixed inset-0 m-auto max-h-[90dvh] w-[min(94vw,28rem)] overflow-auto rounded bg-neutral-900 p-5 text-left text-sm text-white backdrop:bg-black/70"
+    class="office:text-(--ink) fixed inset-0 m-auto max-h-[90dvh] w-[min(94vw,28rem)] overflow-auto rounded bg-neutral-900 p-5 text-left text-sm text-white backdrop:bg-black/70"
     @close="open = false"
   >
     <div class="mb-4 flex items-center justify-between gap-2">

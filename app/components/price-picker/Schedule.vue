@@ -1,5 +1,7 @@
 <template>
-  <details class="rounded border border-white/25 p-4 text-sm">
+  <details
+    class="office:border-(--line) rounded border border-white/25 p-4 text-sm"
+  >
     <summary class="cursor-pointer font-semibold">
       Schema per plats · {{ Object.keys(schedules).length }} anpassade
     </summary>
@@ -76,7 +78,9 @@
         </p>
       </div>
       <p v-if="error" role="alert" class="text-amber-200">{{ error }}</p>
-      <div class="max-h-[32rem] divide-y divide-white/20 overflow-auto">
+      <div
+        class="office:divide-(--line) max-h-[32rem] divide-y divide-white/20 overflow-auto"
+      >
         <div v-for="store in stores" :key="store.id" class="space-y-3 py-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <label class="mb-0 flex items-center gap-2"
@@ -202,7 +206,7 @@
     <dialog
       ref="calendar"
       aria-labelledby="schedule-calendar-title"
-      class="fixed inset-0 m-auto max-h-[90dvh] w-[min(94vw,28rem)] overflow-auto rounded bg-neutral-900 p-4 text-white backdrop:bg-black/70"
+      class="office:text-(--ink) fixed inset-0 m-auto max-h-[90dvh] w-[min(94vw,28rem)] overflow-auto rounded bg-neutral-900 p-4 text-white backdrop:bg-black/70"
       @close="preview = null"
     >
       <template v-if="preview">

@@ -11,7 +11,8 @@ import { campaign, validUntil } from "./campaign.js";
 import {
   campaignText,
   campaignLocations,
-  offerDocument,
+  offerSections,
+  offerText,
   offerMediaLines,
 } from "#shared/price-picker/document.js";
 import { maxFilmSeconds } from "./pricing.js";
@@ -36,7 +37,8 @@ function pickerUrl(event, fragment) {
   ).href;
 }
 export function offerUrl(event, token) {
-  return pickerUrl(event, "offert=" + token);
+  // Fragmentet håller mottagarens nyckel utanför HTTP-loggar och referer.
+  return pickerUrl(event, (token.length === 72 ? "offert=" : "o=") + token);
 }
 export async function makeShare(event, config, request) {
   if (request.identity.role !== "customer")
@@ -103,7 +105,7 @@ async function matchesTerms(request, saved) {
   });
 }
 
-function prepareOffer(request, preliminary) {
+function prepareOffer(request, preliminary, ref) {
   const { identity, body } = request;
   if (!["admin", "sales"].includes(identity.role))
     throw createError({ statusCode: 403 });
@@ -114,7 +116,7 @@ function prepareOffer(request, preliminary) {
       message: "Välj en giltighetstid inom ett år.",
     });
   }
-  const ref = crypto.randomUUID().slice(0, 8).toUpperCase();
+  ref ??= crypto.randomUUID().slice(0, 8).toUpperCase();
   const seller = {
     name: identity.name,
     email: identity.email,
@@ -125,74 +127,276 @@ function prepareOffer(request, preliminary) {
     company: safeField(body.company ?? "", 150),
     name: safeField(body.name ?? ""),
   };
-  const document = offerDocument(
+  const sheet = offerSections(
     { ...request, stores: offerStores(request) },
     { ref, customer, seller, until, preliminary },
   );
-  return { ref, until, document, seller };
+  return { ref, until, sheet, seller, customer };
 }
 
 // Utskrift före materialval. Ingen sparad offert eller bokningsbar länk.
 export function previewOffer(request) {
-  const { ref, until, document } = prepareOffer(request, true);
+  const { ref, until, sheet } = prepareOffer(request, true);
   return {
     ref,
     until,
-    document,
+    document: offerText(sheet),
+    sheet,
     schedule: scheduleRows(request.stores, request.selection),
   };
 }
 
+function conflict() {
+  throw createError({
+    statusCode: 409,
+    message: "Offerten har ändrats eller redan använts. Öppna den igen.",
+  });
+}
+
+function ownerKey(identity) {
+  return pickerHash(`offer:${identity.role}:${identity.email}`);
+}
+
+async function nextNumber(db) {
+  const year = Number(today().slice(0, 4));
+  const { sequence } = await db.get(sql`
+    INSERT INTO price_picker_offer_numbers(year, sequence) VALUES(${year}, 1)
+    ON CONFLICT(year) DO UPDATE SET sequence=sequence+1 RETURNING sequence
+  `);
+  return `ADQ-${year}-${String(sequence).padStart(4, "0")}`;
+}
+
+async function readRecord(event, db, config, token) {
+  if (
+    typeof token !== "string" ||
+    !/^(?:[a-f0-9-]{72}|[A-Za-z0-9_-]{24})$/.test(token)
+  )
+    invalidPickerLink();
+  const hash = await pickerHash(token);
+  const row = await db.get(sql`
+    SELECT sealed, owner, revision, order_ref AS orderRef
+    FROM price_picker_offers WHERE token_hash=${hash} AND expires_at>${Date.now()}
+  `);
+  if (!row) invalidPickerLink();
+  const data = await unsealPickerData(event, config, "offer", row.sealed);
+  if (
+    data.tokenHash !== hash ||
+    data.until < today() ||
+    (data.revision ?? 1) !== row.revision ||
+    (row.owner && row.owner !== (await ownerKey(data.seller)))
+  )
+    invalidPickerLink();
+  // Äldre länkar innehåller enbart den färdiga offerttexten.
+  if (!data.document && data.sheet) data.document = offerText(data.sheet);
+  else delete data.sheet;
+  return { ...row, data };
+}
+
+export async function manageOffers(event, db, config, identity, body) {
+  if (!["sales", "admin"].includes(identity.role))
+    throw createError({ statusCode: 403 });
+  const owner = await ownerKey(identity);
+  const admin = identity.role === "admin";
+  if (body.action === "listOffers") {
+    const offset = body.offset ?? 0;
+    if (!Number.isSafeInteger(offset) || offset < 0)
+      throw createError({ statusCode: 400 });
+    // Hämta korta krypterade indexposter i stället för alla rikspaket och dokument.
+    const rows = await db.all(sql`
+      SELECT token_hash AS tokenHash, summary, owner, order_ref AS orderRef, order_mode AS orderMode,
+        ordered_at AS orderedAt, saved_at AS savedAt, revision
+      FROM price_picker_offers
+      WHERE ${admin ? sql`summary IS NOT NULL` : sql`owner=${owner}`} AND expires_at>${Date.now()}
+      ORDER BY saved_at DESC, token_hash LIMIT 51 OFFSET ${offset}
+    `);
+    const date = today();
+    const offers = await Promise.all(
+      rows
+        .slice(0, 50)
+        .map(async ({ tokenHash, summary, owner: issuer, ...row }) => {
+          try {
+            const {
+              owner: sealedOwner,
+              revision,
+              ...entry
+            } = await unsealPickerData(event, config, "offerIndex", summary);
+            if (
+              entry.until < date ||
+              sealedOwner !== issuer ||
+              row.revision !== revision ||
+              (await pickerHash(entry.token)) !== tokenHash
+            )
+              return null;
+            return {
+              ...entry,
+              ...row,
+              own: issuer === owner,
+              url: offerUrl(event, entry.token),
+            };
+          } catch (error) {
+            // En gammal post efter nyckelbyte får inte dölja nya offerter.
+            if (error.statusCode === 410) return null;
+            throw error;
+          }
+        }),
+    );
+    return {
+      offers: offers.filter(Boolean),
+      next: rows.length > 50 ? offset + 50 : null,
+    };
+  }
+  const { token, revision } = body;
+  const row = await readRecord(event, db, config, token);
+  const { data } = row;
+  if (!row.owner || (!admin && row.owner !== owner))
+    throw createError({ statusCode: 403 });
+  if (row.revision !== revision) conflict();
+  if (body.action === "deleteOffer") {
+    if ((body.orderRef ?? null) !== row.orderRef) conflict();
+    const removed = await db.get(sql`DELETE FROM price_picker_offers
+      WHERE token_hash=${data.tokenHash} AND revision=${revision} AND owner=${row.owner}
+      AND order_ref IS ${row.orderRef} RETURNING token_hash`);
+    if (!removed) conflict();
+    return { ok: true };
+  }
+  // Läs in i den inloggades roll och räkna om enligt dagens katalog.
+  const current = await validatePickerSelection(db, identity, data.campaign);
+  return {
+    document: data.document,
+    sheet: data.sheet,
+    total: data.total,
+    stale:
+      current.quote.total !== data.total ||
+      !(await matchesTerms(current, data)),
+    schedule: scheduleRows(current.stores, current.selection),
+    ...data.campaign,
+    until: data.until,
+    contact: data.customer,
+    title: data.title,
+    autoTitle: data.autoTitle,
+    ref: data.ref,
+    revision,
+    token,
+    url: offerUrl(event, token),
+    own: row.owner === owner,
+    orderRef: row.orderRef,
+  };
+}
+
 export async function createOffer(event, config, request) {
-  const { db, body, quote } = request;
-  const { ref, until, document, seller } = prepareOffer(request, false);
-  const token = crypto.randomUUID() + crypto.randomUUID();
-  const link = offerUrl(event, token);
+  const { db, body, quote, identity, selection } = request;
+  const owner = await ownerKey(identity);
+  const previous =
+    body.action === "updateOffer"
+      ? await readRecord(event, db, config, body.token)
+      : null;
+  if (previous && previous.owner !== owner)
+    throw createError({ statusCode: 403 });
+  if (previous && (previous.revision !== body.revision || previous.orderRef))
+    conflict();
+  const revision = (previous?.revision ?? 0) + 1;
+  const title = safeField(body.title ?? "", 160);
+  const email = safeField(body.email ?? "", 254);
+  const orgNr = safeField(body.orgNr ?? "", 13);
+  const provisional = !selection.materials?.length;
+  if (!validUntil(body.until))
+    throw createError({
+      statusCode: 400,
+      message: "Välj en giltighetstid inom ett år.",
+    });
+  const number = previous?.data.ref ?? (await nextNumber(db));
+  const { ref, until, sheet, seller, customer } = prepareOffer(
+    request,
+    provisional,
+    number,
+  );
+  const token = previous
+    ? body.token
+    : btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18))))
+        .replaceAll("+", "-")
+        .replaceAll("/", "_");
   const tokenHash = await pickerHash(token);
+  const entry = {
+    token,
+    ref,
+    until,
+    title:
+      title ||
+      (customer.company.slice(0, 136) || "Offert " + today()) + " · " + ref,
+    company: customer.company,
+    name: customer.name,
+    orgNr,
+    seller: seller.name,
+    total: quote.total,
+    flow: body.flow,
+    count: body.ids.length,
+    provisional,
+  };
   const payload = {
     tokenHash,
+    revision,
     ref,
     seller,
     until,
-    document,
+    sheet,
+    title: entry.title,
+    autoTitle: !title,
+    customer: { ...customer, email, orgNr },
     termsHashVersion,
     termsHash: await offerTerms(request, termsHashVersion),
     total: quote.total,
-    campaign: campaign(body, 3, true),
+    campaign: campaign(body, provisional ? body.step : 3, true),
   };
   const sealed = await sealPickerData(event, config, "offer", payload);
+  if (sealed.length > 262144) throw createError({ statusCode: 413 });
+  const summary = await sealPickerData(event, config, "offerIndex", {
+    ...entry,
+    owner,
+    revision,
+  });
   const expiresAt = Date.parse(until) + 86400000;
-  await db.run(
-    sql`DELETE FROM price_picker_offers WHERE expires_at <= ${Date.now()}`,
-  );
-  await db.run(
-    sql`INSERT INTO price_picker_offers(token_hash,sealed,expires_at) VALUES(${tokenHash},${sealed},${expiresAt})`,
-  );
+  const now = Date.now();
+  if (previous) {
+    // Atomiskt versionsvillkor skyddar mot två flikar och samtidiga beställningar.
+    const updated = await db.get(sql`UPDATE price_picker_offers
+      SET sealed=${sealed},summary=${summary},expires_at=${expiresAt},revision=${revision},saved_at=${now}
+      WHERE token_hash=${tokenHash} AND owner=${owner} AND revision=${body.revision}
+        AND order_ref IS NULL AND expires_at>${now} RETURNING revision`);
+    if (!updated) conflict();
+  } else {
+    await db.run(
+      sql`DELETE FROM price_picker_offers WHERE expires_at <= ${now}`,
+    );
+    await db.run(sql`INSERT INTO price_picker_offers(token_hash,sealed,expires_at,owner,summary,saved_at)
+      VALUES(${tokenHash},${sealed},${expiresAt},${owner},${summary},${now})`);
+  }
   return {
-    token,
-    url: link,
-    document,
-    ref,
-    until,
+    ...entry,
+    autoTitle: !title,
+    revision,
+    own: true,
+    url: offerUrl(event, token),
+    document: offerText(sheet),
+    sheet,
     schedule: scheduleRows(request.stores, request.selection),
   };
 }
+
 export async function openOffer(event, db, config, token) {
-  if (typeof token !== "string" || !/^[a-f0-9-]{72}$/.test(token))
-    invalidPickerLink();
-  const hash = await pickerHash(token);
-  const row = await db.get(
-    sql`SELECT sealed FROM price_picker_offers WHERE token_hash=${hash} AND expires_at>${Date.now()}`,
+  const { data, revision, orderRef } = await readRecord(
+    event,
+    db,
+    config,
+    token,
   );
-  if (!row) invalidPickerLink();
-  const data = await unsealPickerData(event, config, "offer", row.sealed);
-  if (data.tokenHash !== hash || data.until < today()) invalidPickerLink();
   const role = data.seller.role === "admin" ? "Administratör" : "Säljare";
   const active = await db.get(
     sql`SELECT email FROM price_picker_staff WHERE email=${data.seller.email} AND role=${role}`,
   );
   if (!active) invalidPickerLink();
-  const result = await validatePickerSelection(db, data.seller, data.campaign);
+  const result = await validatePickerSelection(db, data.seller, data.campaign, {
+    issuedOffer: true,
+  });
   if (result.quote.total !== data.total || !(await matchesTerms(result, data)))
     throw createError({
       statusCode: 409,
@@ -203,8 +407,14 @@ export async function openOffer(event, db, config, token) {
   return {
     ...result,
     offerRef: ref,
+    offerHash: data.tokenHash,
+    offerRevision: revision,
     view: {
+      revision,
+      used: !!orderRef,
+      provisional: !data.campaign.selection.materials?.length,
       document,
+      sheet: data.sheet,
       ref,
       until,
       total: data.total,

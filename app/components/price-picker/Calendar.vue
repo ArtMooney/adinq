@@ -1,5 +1,7 @@
 <template>
-  <div class="rounded border border-white/20 p-3 text-xs">
+  <div
+    class="office:border-(--line) rounded border border-white/20 p-3 text-xs"
+  >
     <div class="mb-3 flex items-center justify-between">
       <button
         type="button"
@@ -90,8 +92,8 @@
           :class="[
             !i && firstColumn,
             selected.has(date)
-              ? 'bg-white text-black'
-              : 'bg-neutral-700 hover:bg-neutral-600',
+              ? 'office:bg-(--action) office:text-white bg-white text-black'
+              : 'office:bg-(--secondary) office:text-(--ink) office:hover:bg-(--line) bg-neutral-700 hover:bg-neutral-600',
           ]"
           :aria-pressed="selected.has(date)"
           :aria-label="date"

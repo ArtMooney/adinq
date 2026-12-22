@@ -1,5 +1,6 @@
 import {
   activePlan,
+  dailyViews,
   epoch,
   maxCampaignDays,
   rangeFor,
@@ -9,6 +10,24 @@ import {
   shareRatio,
 } from "#shared/price-picker/schedule.js";
 import { intervalDays, intervalMonths, tvDays } from "./periods.js";
+
+// Samma nyckeltal i kalkylen, offerten och kvittot. Två sidor på
+// en storbildsskylt räknas som en fysisk skärm.
+export function campaignMetrics(stores, selection) {
+  let screens = 0,
+    weekly = 0,
+    missing = 0,
+    views = 0;
+  for (const store of stores) {
+    const double =
+      store.mediaType.startsWith("storbild_") && store.screens === 2;
+    screens += double ? 1 : store.screens || 1;
+    weekly += store.footfall || 0;
+    if (!store.footfall) missing++;
+    views += dailyViews(store, selection);
+  }
+  return { screens, monthly: Math.round(weekly * 4.33), missing, views };
+}
 
 export function validateOptions(stores, s, role) {
   const byId = new Map(stores.map((x) => [x.id, x]));

@@ -1,11 +1,14 @@
 <script setup>
 import IconArrow from "~icons/heroicons/arrow-right";
 import IconBack from "~icons/heroicons/arrow-left";
+import IconTv from "~icons/heroicons/tv";
+import IconScreen from "~icons/heroicons/computer-desktop";
 useNoIndexSeo("Prisväljaren – ADinQ");
 definePageMeta({ keepalive: false });
 
 // Sidans omslag och navigering ligger utanför prisväljarens mall.
 useHead({
+  meta: [{ name: "referrer", content: "no-referrer" }],
   bodyAttrs: {
     class:
       "print:bg-white print:[&_#navbar]:hidden print:[&_div:has(>#prisvaljare)]:bg-white",
@@ -16,7 +19,15 @@ useHead({
 <template>
   <main
     id="prisvaljare"
-    class="mx-auto w-full max-w-7xl px-4 py-10 sm:px-8 sm:py-16 print:[&~div]:hidden"
+    class="mx-auto w-full print:max-w-none print:p-0 print:font-[Arial,sans-serif] print:text-[10pt] print:leading-[1.36] print:wrap-anywhere print:text-slate-900 print:[page:picker] print:[&~div]:hidden"
+    :class="
+      office
+        ? [
+            'picker-office max-w-[1600px] px-3 pb-6 sm:px-5',
+            { 'office-dark': officeDark },
+          ]
+        : 'max-w-7xl px-4 py-10 sm:px-8 sm:py-16'
+    "
   >
     <div v-if="!catalog" class="py-24 text-center" role="status">
       <h1 class="h2">Prisväljaren</h1>
@@ -28,6 +39,26 @@ useHead({
       <p v-else>Hämtar platser …</p>
     </div>
     <template v-else>
+      <div
+        v-if="
+          documentView
+            ? !documentView.offer?.sheet
+            : !sharedOffer?.sheet && !printCampaign
+        "
+        class="mb-[14pt] hidden items-center justify-between border-b-[2pt] border-[#ca0029] pb-[8pt] text-right text-[9pt] print:flex"
+      >
+        <img
+          src="~/assets/images/adinq-office.webp"
+          class="h-auto w-[26mm]"
+          width="100"
+          height="31"
+          alt="ADinQ"
+        />
+        <div>
+          ADinQ AB · Org.nr 556774-2183 · Säte Borås<br />
+          Butiks-TV och Storbild · www.adinq.se
+        </div>
+      </div>
       <p
         v-if="editingReference && !documentView && !receipt && !offerReceipt"
         role="status"
@@ -36,8 +67,73 @@ useHead({
         Du redigerar en kopia. Ärendet {{ editingReference }} finns kvar
         oförändrat. Om du skickar igen skapas ett nytt ärende.
       </p>
+      <PricePickerOffice
+        v-if="office && !documentView"
+        :identity="catalog.identity"
+        :request="request"
+        :money="money"
+        :flow="flow"
+        :choices="choices"
+        :dark="officeDark"
+        :receipt="!!receipt"
+        :busy="sending || savingOffer"
+        :has-changes="!!ids.length || !!offerTitle || !!contactForm.company"
+        :can-save="canSaveOffer"
+        :active="activeOffer"
+        :changed="offerChanged"
+        v-model:title="offerTitle"
+        :company="contactForm.company"
+        v-model:until="offerUntil"
+        :error="offerError"
+        :message="offerMessage"
+        :campaigns="campaigns"
+        :campaign-id="options.campaignId"
+        @campaign="selectCampaign"
+        @theme="toggleTheme"
+        @session="changeSession"
+        @new="newOffer"
+        @preview="togglePreview"
+        @switch="switchMedium"
+        @save="saveOffer"
+        @show="showSavedOffer"
+        @detach="detachOffer"
+        @load="loadOffer"
+        @remove="activeOffer?.token === $event && detachOffer()"
+      >
+        <PricePickerHelp
+          :request="request"
+          :site="catalog.turnstileSite"
+          :preview="!!preview"
+          @reload="loadCatalog"
+        />
+        <button type="button" class="px-0 text-xs underline" @click="showTerms">
+          Allmänna villkor
+        </button>
+        <template #controls>
+          <p v-if="fixedCampaign" class="mt-2 text-emerald-200">
+            En butik utan provision · {{ fixedCampaign.fixedMonths }} månader ·
+            {{ fixedCampaign.filmSeconds }} sekunder. {{ fixedCampaign.note }}
+          </p>
+          <PricePickerStaff
+            v-else-if="flow"
+            :key="campaignVersion"
+            :catalog="catalog"
+            :options="options"
+            :request="request"
+            :stores="stores"
+            :flow="flow"
+            :quote="quote"
+            :has-months="hasMonths"
+            :has-led="hasLed"
+            :selection="payload.selection"
+            :willys="willys"
+            :money="money"
+            @reset="resetPrices"
+          />
+        </template>
+      </PricePickerOffice>
       <div
-        v-if="!documentView"
+        v-else-if="!documentView"
         class="mb-4 flex flex-wrap items-center justify-end gap-x-5 gap-y-1 print:hidden"
       >
         <PricePickerHelp
@@ -63,7 +159,11 @@ useHead({
           @reload="loadCatalog"
         />
       </PricePickerDocument>
-      <div v-show="!documentView">
+      <div v-if="printCampaign" class="hidden print:block">
+        <PricePickerOfferSheet v-bind="printCampaign" />
+        <PricePickerTermsAppendix :accepted="!!receipt && binding" />
+      </div>
+      <div v-show="!documentView" :class="{ 'print:hidden': printCampaign }">
         <p
           v-if="linkError"
           class="mb-6 rounded border border-amber-400/40 p-4 text-amber-200"
@@ -73,9 +173,9 @@ useHead({
         </p>
         <section
           v-if="sharedOffer"
-          class="mx-auto max-w-3xl space-y-6 print:text-black"
+          class="mx-auto max-w-3xl space-y-6 print:max-w-none print:text-inherit"
         >
-          <h1 class="h2">
+          <h1 class="h2" :class="{ 'print:hidden': sharedOffer.sheet }">
             {{
               offerReceipt
                 ? binding
@@ -84,7 +184,11 @@ useHead({
                 : "Offert från ADinQ"
             }}
           </h1>
-          <template v-if="offerReceipt">
+          <div
+            v-if="offerReceipt"
+            class="space-y-3"
+            :class="{ 'print:hidden': sharedOffer.sheet }"
+          >
             <p role="status">
               {{
                 binding
@@ -106,12 +210,24 @@ useHead({
             <p v-if="offerReceipt.contact.reference">
               Fakturareferens · {{ offerReceipt.contact.reference }}
             </p>
-            <h2 class="h4">Ursprunglig offert</h2>
-          </template>
-          <p class="break-words whitespace-pre-line">
+          </div>
+          <PricePickerOfferSheet
+            v-if="sharedOffer.sheet"
+            :sheet="sharedOffer.sheet"
+            :schedule="sharedOffer.schedule"
+            :used="sharedOffer.used"
+            :confirmation="offerReceipt"
+          />
+          <p
+            v-else
+            class="break-words whitespace-pre-line print:mb-[5pt] print:text-[9.5pt] print:leading-[1.35]"
+          >
             {{ sharedOffer.document }}
           </p>
-          <PricePickerWeekGrid :rows="sharedOffer.schedule" />
+          <PricePickerWeekGrid
+            v-if="!sharedOffer.sheet"
+            :rows="sharedOffer.schedule"
+          />
           <PricePickerTermsAppendix :accepted="!!offerReceipt && binding" />
           <button class="secondary px-3 print:hidden" @click="printOffer">
             Skriv ut eller spara som PDF
@@ -123,9 +239,6 @@ useHead({
               :token="offerReceipt.copyToken"
             />
             <div v-if="offerReceipt" class="flex flex-wrap gap-3">
-              <button class="secondary px-3" @click="editCopy">
-                Tillbaka och ändra kontaktuppgifter i en kopia
-              </button>
               <button class="secondary px-3" @click="copySummary">
                 Kopiera bokningsunderlag
               </button>
@@ -158,6 +271,17 @@ useHead({
                 @submit="requestOffer"
               />
             </template>
+            <p
+              v-else-if="!offerReceipt && sharedOffer.used"
+              v-show="!sharedOffer.sheet"
+            >
+              En förfrågan eller beställning har redan skickats för den här
+              offerten.
+            </p>
+            <p v-else-if="!offerReceipt && sharedOffer.provisional">
+              Det här är ett preliminärt prisförslag. Kontakta din säljare för
+              att välja material och få en komplett offert.
+            </p>
             <p v-else-if="!offerReceipt">
               Startdatumet är för nära för att boka. Kontakta din säljare för en
               ny period.
@@ -188,8 +312,17 @@ useHead({
               >
                 Prisväljaren
               </p>
-              <h1 class="mb-5 text-4xl sm:text-5xl">Var vill du synas?</h1>
-              <p class="mx-auto max-w-xl text-neutral-300">
+              <h1
+                class="office:mb-3 office:text-[clamp(1.6rem,3vw,2.1rem)] mb-5 text-4xl sm:text-5xl"
+              >
+                {{
+                  office ? "Välj medium för kampanjen" : "Var vill du synas?"
+                }}
+              </h1>
+              <p v-if="office" class="mx-auto max-w-xl text-neutral-300">
+                Skapa en ny offert eller öppna en sparad offert i säljpanelen.
+              </p>
+              <p v-else class="mx-auto max-w-xl text-neutral-300">
                 Välj platser, period och material för att beräkna priset.
               </p>
             </header>
@@ -197,10 +330,10 @@ useHead({
               <button
                 v-for="choice in choices"
                 :key="choice.flow"
-                class="group relative flex flex-col overflow-hidden rounded border border-white/25 bg-neutral-800 p-0 text-left hover:border-white/70 focus-visible:outline-2"
+                class="group office:border-(--line) office:picker-panel office:transition-[border-color,box-shadow] office:duration-200 office:hover:border-(--action) office:hover:shadow-[0_6px_24px_#0f172a0d] relative flex flex-col overflow-hidden rounded border border-white/25 bg-neutral-800 p-0 text-left hover:border-white/70 focus-visible:outline-2"
                 @click="switchMedium(choice.flow)"
               >
-                <div class="relative w-full overflow-hidden">
+                <div v-if="!office" class="relative w-full overflow-hidden">
                   <NuxtImg
                     :src="catalog.startImages[choice.flow] || choice.image"
                     alt=""
@@ -211,11 +344,22 @@ useHead({
                     format="webp"
                   />
                   <span
-                    class="absolute bottom-4 left-5 rounded bg-neutral-950/85 px-3 py-1.5 text-xs font-medium text-white"
+                    class="office:text-(--ink) absolute bottom-4 left-5 rounded bg-neutral-950/85 px-3 py-1.5 text-xs font-medium text-white"
                     >{{ catalog[choice.flow].length }} {{ choice.unit }}</span
                   >
                 </div>
                 <div class="flex grow flex-col items-start p-6 sm:p-8">
+                  <span
+                    v-if="office"
+                    class="mb-5 flex w-full items-center justify-between gap-2 text-xs font-medium text-neutral-300"
+                  >
+                    <span class="rounded-xl bg-red-400/10 p-3 text-red-400"
+                      ><IconTv
+                        v-if="choice.flow === 'butikstv'"
+                        class="size-7" /><IconScreen v-else class="size-7"
+                    /></span>
+                    {{ catalog[choice.flow].length }} {{ choice.unit }}
+                  </span>
                   <span class="h3 mb-2 font-semibold">{{ choice.title }}</span>
                   <span
                     class="mb-7 text-base leading-relaxed text-neutral-300"
@@ -239,7 +383,7 @@ useHead({
 
           <div
             v-else-if="receipt"
-            class="mx-auto max-w-2xl space-y-6 py-16 text-center"
+            class="mx-auto max-w-2xl space-y-6 py-16 text-center print:max-w-none print:space-y-[6pt] print:py-0"
           >
             <h1 class="h2 print:text-black">
               {{
@@ -271,13 +415,14 @@ useHead({
               }}
             </p>
             <PricePickerSummary
-              ref="summary"
               class="text-left"
               completed
               :money="money"
               v-bind="receipt.summary"
             >
-              <div class="space-y-1 border-t border-white/20 pt-4 break-words">
+              <div
+                class="office:border-(--line) space-y-1 border-t border-white/20 pt-4 break-words"
+              >
                 <h3 class="font-body mb-2 text-base font-semibold">
                   Beställare och fakturering
                 </h3>
@@ -287,6 +432,7 @@ useHead({
                 <p v-if="receipt.contact.popularName">
                   {{ receipt.contact.popularName }}
                 </p>
+                <p v-if="receipt.offerRef">Offert {{ receipt.offerRef }}</p>
                 <p>{{ receipt.contact.name }} · {{ receipt.contact.phone }}</p>
                 <p>{{ receipt.contact.email }}</p>
                 <p>Fakturaadress · {{ receipt.contact.invoiceEmail }}</p>
@@ -321,7 +467,7 @@ useHead({
               <button v-if="staff" class="secondary px-3" @click="receiptOffer">
                 Visa som offert
               </button>
-              <button class="secondary" @click="$refs.summary.print()">
+              <button class="secondary" @click="printOffer">
                 Skriv ut eller spara som PDF
               </button>
               <button class="secondary px-3" @click="copySummary">
@@ -346,46 +492,22 @@ useHead({
             v-else
             :key="campaignVersion"
             ref="wizard"
-            class="scroll-mt-5 pb-24 lg:pb-0 print:pb-0"
+            class="office:scroll-mt-2 office:sm:scroll-mt-20 scroll-mt-5 pb-24 lg:pb-0 print:pb-0"
           >
             <section
-              v-if="staff"
-              class="mb-5 flex flex-wrap items-center justify-between gap-4 rounded border border-white/20 p-4 text-sm print:hidden"
+              v-if="preview"
+              class="office:border-(--line) mb-5 flex flex-wrap items-center justify-between gap-4 rounded border border-white/20 p-4 text-sm print:hidden"
             >
-              <p v-if="preview" class="max-w-md">
-                <strong>Kundvy</strong> · Du testar en kopia av offerten.
-                Ingenting sparas eller skickas.
+              <p>
+                <strong>Kundvy</strong> · Du testar en kopia. Ingenting sparas
+                eller skickas.
               </p>
-              <p v-else class="break-all">
-                <strong>{{ catalog.identity.name }}</strong><br />
-                {{ catalog.identity.email }}
-                <span v-if="catalog.identity.phone" class="whitespace-nowrap">
-                  · {{ catalog.identity.phone }}
-                </span>
-              </p>
-              <div class="flex flex-wrap gap-3">
-                <button
-                  class="secondary px-3"
-                  :disabled="sending"
-                  @click="togglePreview"
-                >
-                  {{
-                    preview
-                      ? "Tillbaka till säljläge"
-                      : "Förhandsgranska som kund"
-                  }}
-                </button>
-                <button
-                  v-if="!preview"
-                  class="white px-3"
-                  :disabled="sending"
-                  @click="newOffer"
-                >
-                  Ny kundoffert
-                </button>
-              </div>
+              <button class="secondary px-3" @click="togglePreview">
+                Tillbaka till säljläge
+              </button>
             </section>
             <div
+              v-if="!office"
               class="mb-5 flex flex-wrap items-center justify-between gap-4 print:hidden"
             >
               <button
@@ -401,82 +523,91 @@ useHead({
               >
             </div>
             <nav
-              class="mb-8 grid grid-cols-4 border-b border-white/15 print:hidden"
+              class="office:border-(--line) office:picker-panel office:relative office:mb-4 office:px-1 office:py-2 office:sm:px-4 office:sm:py-2.5 mb-8 grid grid-cols-4 border-b border-white/15 print:hidden"
               aria-label="Kampanjsteg"
             >
               <button
                 v-for="(label, i) in steps"
                 :key="label"
                 :aria-current="step === i ? 'step' : undefined"
-                :disabled="i > step || sending"
+                :disabled="
+                  (i > step && !(office && i === step + 1 && canProceed)) ||
+                  sending ||
+                  savingOffer
+                "
                 :class="
                   step === i
                     ? 'border-red-500'
                     : 'border-transparent disabled:text-neutral-400'
                 "
-                class="flex flex-col items-center gap-2 rounded-none border-b-2 px-0 py-4 text-xs transition-none sm:flex-row sm:text-sm"
+                class="group office:justify-center office:border-0 office:p-0.5 office:text-[0.6875rem] office:font-semibold office:sm:text-[0.78rem] office:aria-[current=step]:text-(--selected-ink) flex flex-col items-center gap-2 rounded-none border-b-2 px-0 py-4 text-xs transition-none sm:flex-row sm:text-sm"
                 @click="go(i)"
               >
                 <span
-                  class="flex size-7 items-center justify-center rounded-full"
+                  class="office:rounded-lg office:border office:border-(--line) office:bg-(--tint) office:text-(--muted) office:group-aria-[current=step]:border-(--action) office:group-aria-[current=step]:bg-(--action) office:group-aria-[current=step]:text-white flex size-7 items-center justify-center rounded-full"
                   :class="step === i ? 'bg-white text-black' : 'bg-neutral-800'"
                   >{{ i + 1 }}</span>{{ label }}
               </button>
             </nav>
 
             <div
-              class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-10 print:block"
+              class="office:gap-5 office:lg:grid-cols-[minmax(0,1fr)_23.125rem] grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-10 print:block"
             >
-              <section class="min-w-0 space-y-5 print:hidden">
-                <h1 class="h3 mb-5">{{ headings[step] }}</h1>
-                <div
-                  v-if="willys && step <= 1"
-                  class="flex flex-wrap items-center justify-between gap-3 rounded border border-white/25 p-4 text-sm"
+              <section
+                class="office:picker-panel office:space-y-3 office:p-3 office:sm:p-4.5 min-w-0 space-y-5 print:hidden"
+              >
+                <h1
+                  class="h3 office:border-b office:border-(--line) office:pb-3 mb-5"
+                  :class="{
+                    'office:lg:mr-4 office:lg:mb-0 office:lg:inline-block office:lg:border-0':
+                      step === 0 && packages.length,
+                  }"
                 >
-                  <strong
-                    >Rikspaket ·
-                    {{
-                      editingStaff && options.publicWillys
-                        ? "Kundens Willys-urval"
-                        : "Alla Willys"
-                    }}
-                    · {{ ids.length }} butiker</strong
+                  {{
+                    office && tv && step === 0
+                      ? "Välj butiksnätverk"
+                      : headings[step]
+                  }}
+                </h1>
+                <PricePickerWillysPackage
+                  v-if="
+                    (step === 0 && willysChoice?.ids.length) ||
+                    (willys && step === 1)
+                  "
+                  :count="willys ? ids.length : willysChoice.ids.length"
+                  :price="
+                    showMaterialPrices
+                      ? money(catalog.willysFromPrice)
+                      : undefined
+                  "
+                  :active="willys"
+                  :can-select="step === 0"
+                  :replaces="!!ids.length"
+                  :customer-selection="editingStaff && !!options.publicWillys"
+                  @toggle="toggleWillys"
+                  @individual="selectStores(ids, false)"
+                >
+                  <p
+                    v-if="willys && willysHasGaps"
+                    class="basis-full text-xs text-amber-200"
                   >
-                  <button
-                    type="button"
-                    class="secondary px-3"
-                    @click="selectStores(ids, false)"
-                  >
-                    Byt till styckpris per butik
-                  </button>
-                  <p v-if="willysHasGaps" class="text-xs text-amber-200">
                     Vid byte till styckpris räknas alla dagar från
                     {{ pickedDates[0] }} till {{ pickedDates.at(-1) }}, även
                     dagarna mellan dina val.
                   </p>
-                </div>
+                </PricePickerWillysPackage>
                 <template v-if="step === 0">
                   <div
-                    v-if="packages.length || (tv && catalog.willys)"
-                    class="space-y-2"
+                    v-if="packages.length"
+                    class="office:lg:inline-flex office:lg:align-middle space-y-2"
                   >
-                    <h2 class="font-body mb-0 text-sm font-semibold">
+                    <h2
+                      v-if="!office"
+                      class="font-body mb-0 text-sm font-semibold"
+                    >
                       Snabbpaket
                     </h2>
                     <div class="flex flex-wrap gap-2">
-                      <button
-                        v-if="tv && catalog.willys"
-                        :class="willys ? 'white' : 'secondary'"
-                        class="px-3 py-2 text-sm"
-                        :aria-pressed="willys"
-                        @click="toggleWillys"
-                      >
-                        {{
-                          willys
-                            ? "Avmarkera alla Willys"
-                            : "Välj rikspaket · Alla Willys"
-                        }}
-                      </button>
                       <button
                         v-for="group in packages"
                         :key="group.name"
@@ -490,7 +621,7 @@ useHead({
                         {{ group.name }} · {{ group.ids.length }}
                       </button>
                     </div>
-                    <p class="text-xs text-neutral-300">
+                    <p v-if="!office" class="text-xs text-neutral-300">
                       Ett snabbpaket ersätter ditt urval. Välj samma paket igen
                       för att avmarkera.
                     </p>
@@ -506,7 +637,13 @@ useHead({
                     @update:model-value="selectStores($event, false)"
                   />
                   <PricePickerOccupancyTips
-                    v-if="editingStaff && occupancy && tv && stores.length"
+                    v-if="
+                      editingStaff &&
+                      catalog.identity.role === 'admin' &&
+                      occupancy &&
+                      tv &&
+                      stores.length
+                    "
                     :willys="willys"
                     :stores="catalog.butikstv"
                     :selected="stores"
@@ -517,6 +654,9 @@ useHead({
                 <PricePickerPeriod
                   v-if="step === 1"
                   :period="period"
+                  :options="options"
+                  :fixed="!!fixedCampaign"
+                  :share="loading || priceError ? null : quote?.tvShare"
                   :tv="tv"
                   :has-months="hasMonths"
                   :has-weeks="hasWeeks"
@@ -540,6 +680,7 @@ useHead({
                   v-if="
                     step === 1 &&
                     editingStaff &&
+                    !fixedCampaign &&
                     !willys &&
                     scheduleStores.length
                   "
@@ -547,7 +688,46 @@ useHead({
                   :selection="payload.selection"
                   :stores="scheduleStores"
                 />
-                <template v-if="step === 2">
+                <div
+                  v-if="invalidPortal && step >= 1"
+                  role="alert"
+                  class="space-y-2 rounded border border-amber-400/40 p-3 text-sm text-amber-200"
+                >
+                  <p>
+                    Portalen kräver 5, 8, 10 eller 15 sekunder. Välj en
+                    filmlängd som fungerar med dina butiker.
+                  </p>
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      class="secondary px-3"
+                      v-for="n in portalLengths"
+                      :key="n"
+                      @click="setPortalLength(n)"
+                    >
+                      {{ n }} s
+                    </button>
+                    <button
+                      class="px-1 underline"
+                      @click="delete counts.prod_portalen"
+                    >
+                      Ta bort Portalen
+                    </button>
+                  </div>
+                </div>
+                <div
+                  v-if="step === 2 && fixedCampaign"
+                  class="office:border-(--line) space-y-2 rounded border border-white/20 p-4"
+                >
+                  <h2 class="h5">Ljudläggning ingår</h2>
+                  <p>{{ fixedCampaign.note }}</p>
+                  <p>
+                    <span v-if="quote?.fixed && !loading && !priceError">
+                      Värde {{ money(quote.material) }}.
+                    </span>
+                    Välj bort kampanjen för att ändra material.
+                  </p>
+                </div>
+                <template v-else-if="step === 2">
                   <PricePickerScreenSpecs v-if="!tv" :stores="stores" />
                   <p
                     v-if="stillOnly.length"
@@ -571,7 +751,7 @@ useHead({
                     Välj kvalitetssäkring för färdigt material eller låt oss
                     producera din reklam. Ange antal för varje val.
                     <a
-                      class="mt-2 block w-fit text-white underline underline-offset-4"
+                      class="office:text-(--ink) mt-2 block w-fit text-white underline underline-offset-4"
                       href="/media-produktion#media-gallery"
                       target="_blank"
                       rel="noopener noreferrer"
@@ -581,9 +761,9 @@ useHead({
                   </p>
                   <div
                     v-if="tv"
-                    class="space-y-3 rounded border border-white/20 p-4 text-sm"
+                    class="office:border-(--line) space-y-3 rounded border border-white/20 p-4 text-sm"
                   >
-                    <details>
+                    <details v-if="!editingStaff">
                       <summary class="cursor-pointer font-medium">
                         Flera filmer i samma kampanj
                       </summary>
@@ -593,7 +773,7 @@ useHead({
                         du vill göra i meddelandet i sista steget.
                       </p>
                     </details>
-                    <details>
+                    <details v-if="!editingStaff">
                       <summary class="cursor-pointer font-medium">
                         Krav på ljud och innehåll
                       </summary>
@@ -604,7 +784,7 @@ useHead({
                         inte konkurrera med butiken eller marknadsplatsen.
                       </p>
                     </details>
-                    <details>
+                    <details v-if="!editingStaff">
                       <summary class="cursor-pointer font-medium">
                         Färdig film eller nyproduktion?
                       </summary>
@@ -623,7 +803,7 @@ useHead({
                     </details>
                     <label
                       v-if="editingStaff"
-                      class="flex items-start gap-2 border-t border-white/15 pt-3"
+                      class="office:border-(--line) flex items-start gap-2 border-t border-white/15 pt-3"
                     >
                       <input
                         type="checkbox"
@@ -645,112 +825,124 @@ useHead({
                     </p>
                   </div>
                   <PricePickerPortalInfo
-                    v-if="hasPortal"
+                    v-if="hasPortal && !invalidPortal"
                     :hide-films="!preview"
                     :tv="tv"
                     :seconds="period.seconds"
                     :stores="stores"
                   />
                   <div
-                    v-for="option in availableMaterials"
-                    :key="option.id"
-                    class="grid grid-cols-[1fr_auto] items-center gap-4 rounded border p-4"
                     :class="
-                      materialCount(option.id)
-                        ? 'border-white/60 bg-neutral-800'
-                        : 'border-white/20'
+                      office
+                        ? 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-3'
+                        : 'contents space-y-5'
                     "
                   >
-                    <div>
-                      <h2
-                        class="font-body mb-1 text-base leading-6 font-semibold"
-                      >
-                        {{
-                          option.id === "btv_ready"
-                            ? "Färdiga filmer och bilder"
-                            : option.name
-                        }}
-                      </h2>
-                      <p
-                        v-if="
-                          option.id !== 'btv_ready' &&
-                          option.subtitle &&
-                          !(preview && option.internal)
-                        "
-                        class="text-sm text-neutral-300"
-                      >
-                        {{ option.subtitle }}
-                      </p>
-                      <p
-                        v-if="option.id === 'btv_ready'"
-                        class="mt-1 text-xs text-neutral-300"
-                      >
-                        Ange hela antalet, högst {{ option.maxCount }}. Välj
-                        sedan hur många som behöver ljudläggning.
-                      </p>
-                      <p
-                        v-if="option.id === 'btv_ready_audio'"
-                        class="mt-1 text-xs text-neutral-300"
-                      >
-                        Kvalitetssäkring ingår. Du betalar bara det här priset
-                        för varje film eller bild som vi ljudlägger.
-                      </p>
-                      <p class="my-2 text-sm">
-                        <template v-if="option.id === 'btv_ready'"
-                          >Med eget ljud ·
-                        </template>
-                        <span
-                          v-if="
-                            showMaterialPrices && !(preview && option.internal)
-                          "
-                          >{{ money(option.price) }} ·
-                        </span>
-                        {{ option.days }} arbetsdagar
-                      </p>
-                      <PricePickerPortalFilms
-                        v-if="option.id === 'prod_portalen' && !preview"
-                        :option="option"
-                        :price="
-                          showMaterialPrices
-                            ? money(option.price)
-                            : 'Ingår i offert'
-                        "
-                        :count="counts[option.id] || 0"
-                        @select="
-                          counts[option.id] = (counts[option.id] || 0) + 1
-                        "
-                      />
-                      <details
-                        v-if="
-                          option.description && !(preview && option.internal)
-                        "
-                        class="text-sm text-neutral-300"
-                      >
-                        <summary class="cursor-pointer">Läs mer</summary>
-                        <p class="mt-2 whitespace-pre-line">
-                          {{ option.description }}
-                        </p>
-                      </details>
-                    </div>
-                    <span v-if="preview && option.internal" class="text-sm"
-                      >{{ counts[option.id] }} st</span
+                    <div
+                      v-for="option in availableMaterials"
+                      :data-selected="!!materialCount(option.id)"
+                      :key="option.id"
+                      class="office:items-start office:gap-2 office:rounded-xl office:p-3.5 office:has-[video]:col-span-full office:data-[selected=true]:bg-(--selection) office:data-[selected=true]:border-(--action) grid grid-cols-[1fr_auto] items-center gap-4 rounded border p-4"
+                      :class="
+                        materialCount(option.id)
+                          ? 'office:border-(--line) border-white/60 bg-neutral-800'
+                          : 'office:border-(--line) border-white/20'
+                      "
                     >
-                    <label v-else class="text-xs">
-                      <span v-if="option.id === 'btv_ready'">Totalt</span>
-                      <span v-else-if="option.id === 'btv_ready_audio'"
-                        >Varav med ljud</span
+                      <div class="office:min-w-0">
+                        <h2
+                          class="font-body office:text-[0.875rem] mb-1 text-base leading-6 font-semibold"
+                        >
+                          {{
+                            option.id === "btv_ready"
+                              ? "Färdiga filmer och bilder"
+                              : option.name
+                          }}
+                        </h2>
+                        <p
+                          v-if="
+                            option.id !== 'btv_ready' &&
+                            option.subtitle &&
+                            !(preview && option.internal)
+                          "
+                          class="text-sm text-neutral-300"
+                        >
+                          {{ option.subtitle }}
+                        </p>
+                        <p
+                          v-if="option.id === 'btv_ready'"
+                          class="mt-1 text-xs text-neutral-300"
+                        >
+                          Skicka färdig MP4 (1920 × 1080 px) med ljud.
+                          Kvalitetssäkring ingår. Ange hela antalet, högst
+                          {{ option.maxCount }}. Välj sedan hur många som
+                          behöver ljudläggning.
+                        </p>
+                        <p
+                          v-if="option.id === 'btv_ready_audio'"
+                          class="mt-1 text-xs text-neutral-300"
+                        >
+                          Kvalitetssäkring ingår. Du betalar bara det här priset
+                          för varje film eller bild som vi ljudlägger.
+                        </p>
+                        <p class="my-2 text-sm">
+                          <template v-if="option.id === 'btv_ready'"
+                            >Kvalitetssäkring med eget ljud ·
+                          </template>
+                          <span
+                            v-if="
+                              showMaterialPrices &&
+                              !(preview && option.internal)
+                            "
+                            >{{ money(option.price) }} ·
+                          </span>
+                          {{ option.days }} arbetsdagar
+                        </p>
+                        <PricePickerPortalFilms
+                          v-if="option.id === 'prod_portalen' && !preview"
+                          :option="option"
+                          :price="
+                            showMaterialPrices
+                              ? money(option.price)
+                              : 'Ingår i offert'
+                          "
+                          :count="counts[option.id] || 0"
+                          @select="
+                            counts[option.id] = (counts[option.id] || 0) + 1
+                          "
+                        />
+                        <details
+                          v-if="
+                            option.description && !(preview && option.internal)
+                          "
+                          class="text-sm text-neutral-300"
+                        >
+                          <summary class="cursor-pointer">Läs mer</summary>
+                          <p class="mt-2 whitespace-pre-line">
+                            {{ option.description }}
+                          </p>
+                        </details>
+                      </div>
+                      <span v-if="preview && option.internal" class="text-sm"
+                        >{{ counts[option.id] }} st</span
                       >
-                      <span v-else>Antal</span>
-                      <input
-                        type="number"
-                        min="0"
-                        :max="materialLimit(option)"
-                        :value="materialCount(option.id)"
-                        :disabled="materialLimit(option) === 0"
-                        :aria-label="materialLabel(option)"
-                        class="mt-2 block w-17 px-2 py-2 text-base"
-                        @input="changeCount(option, $event.target)"
-                    /></label>
+                      <label v-else class="office:text-right text-xs">
+                        <span v-if="option.id === 'btv_ready'">Totalt</span>
+                        <span v-else-if="option.id === 'btv_ready_audio'"
+                          >Varav med ljud</span
+                        >
+                        <span v-else>Antal</span>
+                        <input
+                          type="number"
+                          min="0"
+                          :max="materialLimit(option)"
+                          :value="materialCount(option.id)"
+                          :disabled="materialLimit(option) === 0"
+                          :aria-label="materialLabel(option)"
+                          class="office:ml-auto mt-2 block w-17 px-2 py-2 text-base"
+                          @input="changeCount(option, $event.target)"
+                      /></label>
+                    </div>
                   </div>
                   <p
                     v-if="!payload.selection.materials.length"
@@ -765,6 +957,31 @@ useHead({
                   :seconds="period.seconds"
                   :stores="stores"
                 />
+                <div
+                  v-if="step === 3 && office && offerChanged"
+                  class="rounded-xl border border-amber-400/50 p-4 text-sm"
+                >
+                  <p>
+                    Du har ändrat {{ activeOffer.ref }}. Uppdatera offerten
+                    eller släpp den för att skicka ett fristående ärende.
+                  </p>
+                  <div class="mt-2 flex flex-wrap gap-2">
+                    <button
+                      class="secondary px-3"
+                      :disabled="!canSaveOffer || sending || savingOffer"
+                      @click="saveOffer(true)"
+                    >
+                      Uppdatera {{ activeOffer.ref }}
+                    </button>
+                    <button
+                      class="px-2 underline"
+                      :disabled="sending || savingOffer"
+                      @click="detachOffer"
+                    >
+                      Fortsätt utan offert
+                    </button>
+                  </div>
+                </div>
                 <PricePickerContact
                   v-show="step === 3"
                   :key="preview ? 'preview' : 'edit'"
@@ -779,7 +996,7 @@ useHead({
                   :profile-key="catalog.draftKey"
                   @print="showDocument"
                   :payments="quote?.payments || []"
-                  :disabled="!canProceed || sending"
+                  :disabled="!canProceed || sending || offerChanged"
                   :busy="sending"
                   :error="sendError"
                   @submit="send"
@@ -813,25 +1030,10 @@ useHead({
                     @refresh="refreshOccupancy"
                   />
                 </template>
-                <PricePickerStaff
-                  v-if="editingStaff && stores.length && step < 3"
-                  :catalog="catalog"
-                  :options="options"
-                  :request="request"
-                  :stores="stores"
-                  :flow="flow"
-                  :quote="quote"
-                  :has-months="hasMonths"
-                  :has-led="hasLed"
-                  :selection="payload.selection"
-                  :willys="willys"
-                  :money="money"
-                  @reset="resetPrices"
-                />
               </section>
 
               <PricePickerSummary
-                ref="summary"
+                class="office:picker-panel office:p-3 office:sm:p-4.5 office:lg:top-20 office:lg:max-h-[calc(100dvh-6rem)] lg:max-h-[calc(100dvh-2.5rem)] lg:[scrollbar-width:thin] lg:overflow-auto print:max-h-none print:overflow-visible"
                 v-bind="summaryProps"
                 @extend="extendPeriod"
                 @move="shiftStart"
@@ -861,53 +1063,64 @@ useHead({
                     Fortsätt<IconArrow class="size-4" />
                   </button>
                 </div>
-                <button
-                  v-if="step === 3 && canProceed"
-                  class="w-full px-0 py-1 text-neutral-300 underline print:hidden"
-                  @click="$refs.summary.print()"
+                <div
+                  ref="summaryActions"
+                  tabindex="-1"
+                  class="space-y-3 print:hidden"
                 >
-                  Skriv ut eller spara som PDF
-                </button>
-                <PricePickerActions
-                  v-if="stores.length || !staff || preview?.payload.ids.length"
-                  v-show="!preview"
-                  :disabled="
-                    !!preview ||
-                    sending ||
-                    (!!stores.length && (!quote || loading || !!priceError))
-                  "
-                  :request="request"
-                  :staff="staff"
-                  v-model:until="offerUntil"
-                  :step="preview?.campaign.step ?? step"
-                  :site="catalog.turnstileSite"
-                  :partner="
-                    editingStaff &&
-                    catalog.canContactPartner &&
-                    tv &&
-                    stores.some((s) => s.partner)
-                  "
-                  :portal="hasPortal"
-                  :quote="preview?.quote || quote"
-                  :payload="preview?.payload || payload"
-                  :contact="preview?.campaign.contactForm || contactForm"
-                  :can-proceed="canProceed"
-                  @print="!preview && showDocument($event)"
-                  @internal="internal"
-                  @copy="copySummary"
-                  @reload="loadCatalog"
-                />
-                <span
-                  v-if="copyFeedback"
-                  class="text-xs print:hidden"
-                  role="status"
-                  >{{ copyFeedback }}</span
-                >
+                  <button
+                    v-if="step === 3 && canProceed && !offerChanged"
+                    class="w-full px-0 py-1 text-neutral-300 underline print:hidden"
+                    @click="printOffer"
+                  >
+                    Skriv ut eller spara som PDF
+                  </button>
+                  <PricePickerActions
+                    :key="campaignVersion"
+                    v-show="!preview"
+                    :disabled="
+                      !!preview ||
+                      sending ||
+                      savingOffer ||
+                      (!!stores.length && (!quote || loading || !!priceError))
+                    "
+                    :request="request"
+                    :staff="staff"
+                    :until="offerUntil"
+                    :offer="offerChanged ? null : activeOffer"
+                    @save="saveOffer(!!activeOffer, true)"
+                    :step="preview?.campaign.step ?? step"
+                    :site="catalog.turnstileSite"
+                    :partner="
+                      editingStaff &&
+                      catalog.canContactPartner &&
+                      tv &&
+                      stores.some((s) => s.partner)
+                    "
+                    :portal="!!stores.length && hasPortal && !invalidPortal"
+                    :quote="preview?.quote || quote"
+                    :payload="preview?.payload || payload"
+                    :contact="preview?.campaign.contactForm || contactForm"
+                    :can-proceed="canProceed"
+                    @print="!preview && showDocument($event)"
+                    @proposal="showPriceProposal"
+                    @internal="internal"
+                    @copy="copySummary"
+                    @reload="loadCatalog"
+                  />
+                  <span
+                    v-if="copyFeedback"
+                    class="text-xs print:hidden"
+                    role="status"
+                    >{{ copyFeedback }}</span
+                  >
+                </div>
               </PricePickerSummary>
               <PricePickerTermsAppendix v-if="step === 3 && canProceed" />
             </div>
             <PricePickerMobileBar
               :summary="summaryProps"
+              @actions="focusSummaryActions"
               @extend="extendPeriod"
               @move="shiftStart"
             >
@@ -944,12 +1157,18 @@ useHead({
         </template>
       </div>
       <PricePickerLogin
-        v-if="!documentView && !sharedOffer && !preview"
+        v-if="!documentView && !sharedOffer && !staff"
         :identity="catalog.identity"
         :request="request"
         class="mt-10 print:hidden"
         @change="changeSession"
       />
+      <p
+        class="mt-[8pt] hidden break-inside-avoid border-t border-slate-300 pt-[6pt] text-[8pt] print:block"
+      >
+        ADinQ AB behandlar kontaktuppgifter för bokning, avtal och fakturering.
+        Läs mer om GDPR i punkt 10 i de allmänna villkoren.
+      </p>
     </template>
   </main>
 </template>
@@ -961,10 +1180,12 @@ import {
   bookingText,
   campaignPeriodText,
   campaignText,
-  offerDocument,
+  offerSections,
+  offerText,
 } from "#shared/price-picker/document.js";
 import {
   materialForSelection,
+  portalSeconds,
   visitRestricted,
 } from "#shared/price-picker/materials.js";
 import {
@@ -1000,11 +1221,13 @@ function initialOptions() {
     schedules: {},
   };
 }
-function defaultUntil() {
-  const today = new Date().toLocaleDateString("sv-SE", {
+function todayInSweden() {
+  return new Date().toLocaleDateString("sv-SE", {
     timeZone: "Europe/Stockholm",
   });
-  return dateAt(epoch(today) + 14);
+}
+function defaultUntil() {
+  return dateAt(epoch(todayInSweden()) + 14);
 }
 function initialPeriod() {
   return {
@@ -1042,6 +1265,12 @@ export default {
       step: 0,
       materialVisited: false,
       offerUntil: defaultUntil(),
+      officeDark: false,
+      activeOffer: null,
+      offerTitle: "",
+      offerMessage: "",
+      offerError: "",
+      savingOffer: false,
       ids: [],
       willys: false,
       period: initialPeriod(),
@@ -1108,6 +1337,61 @@ export default {
     editingStaff() {
       return this.staff && !this.preview;
     },
+    office() {
+      return this.editingStaff && !this.sharedOffer;
+    },
+    campaigns() {
+      return (this.catalog?.campaigns || []).filter(
+        (c) =>
+          (c.flow === "all" || c.flow === this.flow) &&
+          (!this.willys || c.type !== "fixed_monthly"),
+      );
+    },
+    fixedCampaign() {
+      return this.catalog?.campaigns?.find(
+        (c) => c.id === this.options.campaignId && c.type === "fixed_monthly",
+      );
+    },
+    invalidPortal() {
+      return (
+        this.tv &&
+        this.hasPortal &&
+        !portalSeconds.includes(this.period.seconds)
+      );
+    },
+    portalLengths() {
+      return portalSeconds.filter((n) => n <= this.maxSeconds);
+    },
+    offerContext() {
+      return JSON.stringify([
+        this.payload,
+        this.offerUntil,
+        this.contactForm.company || "",
+        this.contactForm.name || "",
+        this.contactForm.orgNr || "",
+        this.contactForm.email || "",
+        this.offerTitle,
+      ]);
+    },
+    offerChanged() {
+      const offer = this.activeOffer;
+      return (
+        !!offer &&
+        (offer.stale ||
+          offer.context !== this.offerContext ||
+          offer.total !== this.quote?.total)
+      );
+    },
+    canSaveOffer() {
+      return (
+        this.editingStaff &&
+        !!this.stores.length &&
+        !!this.quote &&
+        !this.loading &&
+        !this.priceError &&
+        !!this.offerUntil
+      );
+    },
     binding() {
       return (
         !!this.catalog?.binding &&
@@ -1153,12 +1437,12 @@ export default {
     scheduleStores() {
       return this.stores.filter((s) => s.mediaType !== "storbild_offert");
     },
+    willysChoice() {
+      if (!this.tv || !this.catalog?.willys) return null;
+      return willysPackage(this.catalog.butikstv, this.preview?.campaign);
+    },
     packages() {
-      return quickPackages(
-        this.visibleStores,
-        this.flow,
-        this.editingStaff,
-      ).map((group) => ({
+      return quickPackages(this.visibleStores, this.flow).map((group) => ({
         ...group,
         active:
           !this.willys &&
@@ -1185,6 +1469,7 @@ export default {
       for (const field of [
         "schedules",
         "shares",
+        "tvSov",
         "ledEnd",
         "willysDates",
         "willysWeeks",
@@ -1318,6 +1603,38 @@ export default {
         until: this.staff ? this.offerUntil : undefined,
       };
     },
+    // The local print view can include the buyer's own billing details.
+    // These are never added to the document stored behind a customer link.
+    printCampaign() {
+      if (this.documentView || this.sharedOffer) return null;
+      if (!this.receipt) {
+        if (
+          this.step !== 3 ||
+          !this.canProceed ||
+          this.loading ||
+          this.offerChanged
+        )
+          return null;
+        if (this.activeOffer?.sheet)
+          return {
+            sheet: this.activeOffer.sheet,
+            schedule: this.activeOffer.schedule,
+          };
+      }
+      const summary = this.receipt?.summary || this.summaryProps;
+      const sheet = offerSections(summary, {
+        ref: this.receipt?.offerRef,
+        customer: this.receipt?.contact || this.contactForm,
+        seller: this.editingStaff ? this.catalog.identity : {},
+        issued: this.receipt?.date,
+        receipt: !!this.receipt,
+      });
+      return {
+        sheet,
+        schedule: scheduleRows(summary.stores, summary.selection),
+        confirmation: this.receipt,
+      };
+    },
     summaryProps() {
       return {
         quote: this.quote,
@@ -1329,6 +1646,8 @@ export default {
         money: this.money,
         editable: this.step < 3,
         preview: !!this.preview,
+        staff: this.editingStaff,
+        until: this.editingStaff ? this.offerUntil : undefined,
       };
     },
     tooManyToMatch() {
@@ -1354,7 +1673,13 @@ export default {
       });
     },
     canProceed() {
-      if (this.step === 0) return this.stores.length > 0;
+      if (this.savingOffer || (this.step > 0 && this.invalidPortal))
+        return false;
+      if (this.step === 0)
+        return (
+          this.stores.length > 0 &&
+          !(this.fixedCampaign && (this.loading || this.priceError))
+        );
       if (!this.quote || this.loading || this.priceError) return false;
       if (this.step === 1) return true;
       return (
@@ -1372,8 +1697,15 @@ export default {
     },
     occupancyQuery: "refreshOccupancy",
     "period.seconds": "syncMaterials",
+    offerContext() {
+      this.offerError = "";
+      this.offerMessage = "";
+    },
   },
   mounted() {
+    try {
+      this.officeDark = localStorage.getItem("adinq.picker.theme") === "dark";
+    } catch {}
     window.addEventListener("hashchange", this.openLink);
     if ("BroadcastChannel" in window) {
       this.channel = new BroadcastChannel("adinq-picker");
@@ -1391,8 +1723,153 @@ export default {
     window.removeEventListener("pageshow", this.onPageShow);
   },
   methods: {
+    toggleTheme() {
+      this.officeDark = !this.officeDark;
+      try {
+        localStorage.setItem(
+          "adinq.picker.theme",
+          this.officeDark ? "dark" : "light",
+        );
+      } catch {}
+    },
+    setPortalLength(n) {
+      this.period.seconds = n;
+      if (this.willys && [5, 8].includes(n))
+        this.period.willysCustomSeconds = n;
+    },
+    selectCampaign(id) {
+      const campaign = this.catalog.campaigns.find((c) => c.id === id);
+      if (campaign?.type === "fixed_monthly") {
+        if (
+          this.willys ||
+          this.stores.length > 1 ||
+          this.stores[0]?.hasCommission
+        ) {
+          this.offerError =
+            "Fastpriset gäller för en enda butik utan provision. Ändra urvalet först.";
+          return;
+        }
+        if (
+          (this.payload.selection.materials.length ||
+            Object.keys(this.options.schedules).length ||
+            this.options.customTotal != null ||
+            this.options.customMaterial != null ||
+            this.options.tvSov ||
+            this.options.discountPct ||
+            this.options.discountKr ||
+            this.options.tierMonths ||
+            Object.keys(this.options.tiers).length ||
+            Object.keys(this.options.unitPrices).length) &&
+          !window.confirm(
+            "Ersätt period, filmlängd, material, egna scheman och prisval med fastprisets villkor?",
+          )
+        )
+          return;
+        this.period.months = campaign.fixedMonths;
+        this.period.end = "";
+        this.period.seconds = campaign.filmSeconds;
+        this.counts = { btv_ready_audio: 1 };
+        this.options = initialOptions();
+        this.materialVisited = true;
+      }
+      this.offerError = "";
+      this.options.campaignId = id;
+      delete this.options.discountPct;
+      delete this.options.discountKr;
+    },
+    detachOffer() {
+      this.activeOffer = null;
+      this.sendError = "";
+      this.offerTitle = this.offerMessage = this.offerError = "";
+    },
+    loadOffer(data) {
+      if (!this.editingStaff) return;
+      this.restoreDraft(data);
+      Object.assign(this.contactForm, data.contact);
+      this.offerTitle = data.autoTitle ? "" : data.title;
+      if (data.own && !data.orderRef) {
+        this.activeOffer = { ...data, context: this.offerContext };
+      } else {
+        this.offerTitle = data.autoTitle
+          ? ""
+          : data.title.slice(0, 150) + " – kopia";
+      }
+      this.$nextTick(() => {
+        this.offerMessage = this.activeOffer
+          ? data.stale
+            ? "Pris eller villkor har ändrats. Kontrollera kalkylen innan du uppdaterar offerten."
+            : "Offerten har öppnats."
+          : "Du arbetar med en kopia. Originalet ligger kvar.";
+      });
+    },
+    showSavedOffer() {
+      if (this.activeOffer && !this.offerChanged)
+        this.showDocument({
+          title: "Offert",
+          text: this.activeOffer.document,
+          offer: this.activeOffer,
+        });
+    },
+    async saveOffer(update, show = false) {
+      if (
+        !this.canSaveOffer ||
+        this.savingOffer ||
+        this.sending ||
+        (update && !this.activeOffer)
+      )
+        return;
+      if (
+        update &&
+        !window.confirm(
+          "Uppdatera " +
+            this.activeOffer.ref +
+            "? Alla som har kundlänken kommer att se de nya uppgifterna.",
+        )
+      )
+        return;
+      this.savingOffer = true;
+      this.offerError = this.offerMessage = "";
+      const context = this.offerContext;
+      const version = this.campaignVersion;
+      try {
+        const offer = await this.request("campaign", {
+          ...this.payload,
+          action: update ? "updateOffer" : "saveOffer",
+          token: update ? this.activeOffer.token : undefined,
+          revision: update ? this.activeOffer.revision : undefined,
+          expectedTotal: this.quote.total,
+          step: this.step,
+          until: this.offerUntil,
+          title: this.offerTitle,
+          company: this.contactForm.company,
+          name: this.contactForm.name,
+          email: this.contactForm.email,
+          orgNr: this.contactForm.orgNr,
+        });
+        if (this.campaignVersion !== version) return;
+        if (context !== this.offerContext) {
+          this.offerMessage =
+            "Offerten finns i Sparade offerter. Senare ändringar ingår inte.";
+          return;
+        }
+        this.offerTitle = offer.autoTitle ? "" : offer.title;
+        this.activeOffer = { ...offer, context: this.offerContext };
+        await this.$nextTick();
+        this.offerMessage = offer.provisional
+          ? "Preliminär offert sparad. Välj material och uppdatera för att aktivera bokning."
+          : "Offerten har sparats.";
+        this.sendError = "";
+        if (show) this.showSavedOffer();
+      } catch (error) {
+        if (version !== this.campaignVersion) return;
+        if ([401, 403].includes(error.status)) return this.loadCatalog();
+        this.offerError = error.data?.message || "Offerten kunde inte sparas.";
+      } finally {
+        this.savingOffer = false;
+      }
+    },
     togglePreview() {
-      if (!this.staff || this.sending) return;
+      if (!this.staff || this.sending || this.savingOffer) return;
       if (this.preview) {
         Object.assign(this, this.preview.campaign);
         this.quote = this.preview.quote;
@@ -1432,7 +1909,7 @@ export default {
       this.$refs.wizard.scrollIntoView({ block: "start" });
     },
     newOffer() {
-      if (!this.editingStaff || this.sending) return;
+      if (!this.editingStaff || this.sending || this.savingOffer) return;
       const currentDraft = this.$refs.draft?.matches;
       if (
         (this.ids.length ||
@@ -1450,7 +1927,7 @@ export default {
       if (!this.tv) Object.assign(this.period, { weeks: 4, months: 6 });
     },
     switchMedium(next) {
-      if (this.preview || this.sending) return;
+      if (this.preview || this.sending || this.savingOffer) return;
       if (
         this.ids.length &&
         !this.receipt &&
@@ -1466,10 +1943,31 @@ export default {
     printOffer() {
       window.print();
     },
+    focusSummaryActions() {
+      this.$refs.summaryActions.focus({ preventScroll: true });
+      this.$refs.summaryActions.scrollIntoView({ block: "center" });
+    },
+    showPriceProposal() {
+      if (this.staff || !this.quote || this.loading || this.priceError) return;
+      const sheet = offerSections(this.summaryProps, {
+        customer: {},
+        seller: {},
+      });
+      this.showDocument({
+        title: "Prisförslag",
+        text: offerText(sheet),
+        offer: {
+          sheet,
+          schedule: scheduleRows(this.stores, this.payload.selection),
+        },
+        returnLabel: "Tillbaka till prisväljaren",
+      });
+    },
     showTerms() {
       this.showDocument({
         title: "ADinQ:s allmänna villkor",
         text: termsText,
+        terms: true,
         returnLabel: "Tillbaka till prisväljaren",
       });
     },
@@ -1486,14 +1984,18 @@ export default {
       if (!this.staff || !this.quote?.items) return;
       const q = this.quote;
       const rows = new Map(q.items.map((row) => [row.id, row]));
-      const { commissionNet, regularNet, materialDiscount } = q.breakdown;
-      const adjustment =
-        q.total - commissionNet - regularNet - q.material + materialDiscount;
-      const discount = (amount, base) =>
+      const {
+        commissionNet,
+        regularNet,
+        materialDiscount,
+        materialNet,
+        totalAdjustment,
+      } = q.breakdown;
+      const discount = (amount, percent) =>
         this.money(amount) +
-        (base
+        (percent != null
           ? " (" +
-            ((amount * 100) / base).toLocaleString("sv-SE", {
+            percent.toLocaleString("sv-SE", {
               maximumFractionDigits: 1,
             }) +
             " %)"
@@ -1513,7 +2015,9 @@ export default {
             ? shareText(shareRatio(s, this.payload.selection), s)
             : "",
           row.schedule,
-          row.activeDays ? row.activeDays + " dagar" : "",
+          row.activeDays
+            ? row.activeDays + (row.activeDays === 1 ? " dag" : " dagar")
+            : "",
           row.basePrice != null ? "Grundpris " + this.money(row.basePrice) : "",
           row.unitPrice != null
             ? "Enhetspris " + this.money(row.unitPrice)
@@ -1524,11 +2028,11 @@ export default {
             : "",
           row.total != null
             ? "Mängdrabatt " +
-              discount(row.volumeDiscount, row.total + row.volumeDiscount)
+              discount(row.volumeDiscount, row.volumeDiscountPct)
             : "",
           row.total != null
             ? (this.options.campaignId ? "Kampanjrabatt " : "Säljrabatt ") +
-              discount(row.salesDiscount, row.total)
+              discount(row.salesDiscount, row.salesDiscountPct)
             : "",
           row.total != null
             ? "Netto " + this.money(row.net)
@@ -1537,7 +2041,6 @@ export default {
           .filter(Boolean)
           .join(" · ");
       });
-      const media = q.butikstv + q.golftv + q.storbild_led;
       this.showDocument({
         title: "Intern säljarkalkyl",
         schedules: scheduleGrids(this.scheduleStores, this.payload.selection),
@@ -1564,15 +2067,12 @@ export default {
             .filter(Boolean)
             .join(" · "),
           this.tv ? "Filmlängd " + this.period.seconds + " s" : null,
+          q.tvShare?.label,
+          q.fixed?.note,
           ...q.periods.map(campaignPeriodText),
           ...lines,
-          ...this.payload.selection.materials.map(
-            (m) =>
-              m.count +
-              " × " +
-              q.materialOptions.find((o) => o.id === m.id)?.name,
-          ),
-          "Sändningstid efter mängdrabatt " + this.money(media),
+          ...q.materialLines.map((m) => m.count + " × " + m.name),
+          "Sändningstid efter mängdrabatt " + this.money(q.media),
           this.catalog.campaigns.find((c) => c.id === this.options.campaignId)
             ?.name || this.options.discountLabel,
           (this.options.campaignId ? "Kampanjrabatt " : "Säljrabatt ") +
@@ -1582,9 +2082,9 @@ export default {
           materialDiscount
             ? "Materialrabatt " + this.money(materialDiscount)
             : "",
-          "Material netto " + this.money(q.material - materialDiscount),
-          adjustment
-            ? "Justering till fast totalpris " + this.money(adjustment)
+          "Material netto " + this.money(materialNet),
+          totalAdjustment
+            ? "Justering till fast totalpris " + this.money(totalAdjustment)
             : "",
           (q.quoteCount ? "Delsumma exkl. moms " : "Totalt exkl. moms ") +
             this.money(q.total),
@@ -1596,23 +2096,27 @@ export default {
     receiptOffer() {
       if (!this.receipt || !this.staff) return;
       const { summary, contact, reference } = this.receipt;
+      const sheet = offerSections(summary, {
+        ref: reference,
+        customer: contact,
+        seller: this.catalog.identity,
+        until: this.offerUntil,
+        receipt: true,
+      });
       this.showDocument({
         title: "Offert",
-        text: offerDocument(summary, {
-          ref: reference,
-          customer: contact,
-          seller: this.catalog.identity,
-          until: this.offerUntil,
-          receipt: true,
-        }),
-        offer: { schedule: scheduleRows(summary.stores, summary.selection) },
+        text: offerText(sheet),
+        offer: {
+          sheet,
+          schedule: scheduleRows(summary.stores, summary.selection),
+        },
         returnLabel: this.binding
           ? "Visa beställningsunderlag"
           : "Visa bokningsförfrågan",
       });
     },
     editCopy() {
-      const current = this.receipt || this.offerReceipt;
+      const current = this.receipt;
       if (!current || this.sending) return;
       this.editingReference = current.reference;
       const form = {
@@ -1627,15 +2131,10 @@ export default {
       };
       this.copyFeedback = "";
       this.sendError = "";
-      if (this.offerReceipt) {
-        this.sharedContact = form;
-        this.offerReceipt = null;
-      } else {
-        this.contactForm = form;
-        this.receipt = null;
-        this.step = 3;
-        this.refreshQuote();
-      }
+      this.contactForm = form;
+      this.receipt = null;
+      this.step = 3;
+      this.refreshQuote();
       window.scrollTo(0, 0);
     },
     async copySummary() {
@@ -1676,9 +2175,16 @@ export default {
     },
     async openLink() {
       if (!this.catalog) return;
+      const target = new URL(window.location.href);
+      if (target.searchParams.has("o")) {
+        target.hash = "o=" + encodeURIComponent(target.searchParams.get("o"));
+        target.searchParams.delete("o");
+        history.replaceState(history.state, "", target);
+      }
       const hash = window.location.hash;
       const params = new URLSearchParams(hash.slice(1));
-      const token = params.get("offert") || params.get("kampanj");
+      const token =
+        params.get("o") || params.get("offert") || params.get("kampanj");
       if (!token) {
         if (this.sharedOffer) this.choose(this.catalog.defaultFlow);
         return;
@@ -1686,7 +2192,7 @@ export default {
       const catalog = this.catalog;
       this.choose(catalog.defaultFlow);
       try {
-        const offer = params.has("offert");
+        const offer = params.has("o") || params.has("offert");
         const data = await this.request("campaign", {
           action: offer ? "openOffer" : "openShare",
           token,
@@ -1721,13 +2227,19 @@ export default {
       try {
         const response = await this.request("booking", {
           offerToken: current.token,
+          offerRevision: current.revision,
           expectedTotal: current.total,
           contact,
           binding: this.binding,
           challenge: contact.challenge,
         });
         if (current === this.sharedOffer) {
-          this.offerReceipt = { ...response, contact: { ...contact } };
+          this.offerReceipt = {
+            ...response,
+            contact: { ...contact },
+            binding: this.binding,
+            date: todayInSweden(),
+          };
           window.scrollTo(0, 0);
         }
       } catch (e) {
@@ -1824,6 +2336,7 @@ export default {
     },
     choose(flow) {
       this.campaignVersion++;
+      this.detachOffer();
       this.preview = null;
       this.matchDuration = true;
       this.quote = null;
@@ -1930,6 +2443,10 @@ export default {
       this.ids = ids;
       this.willys = willys;
       if (!willys) delete this.options.publicWillys;
+      else {
+        delete this.options.tvSov;
+        if (this.fixedCampaign) delete this.options.campaignId;
+      }
       if (this.tv)
         this.period.seconds = Math.min(
           this.maxSeconds,
@@ -1989,10 +2506,7 @@ export default {
     },
     toggleWillys() {
       if (this.willys) return this.selectStores([], false);
-      const { ids, publicOnly } = willysPackage(
-        this.catalog.butikstv,
-        this.preview?.campaign,
-      );
+      const { ids, publicOnly } = this.willysChoice;
       if (publicOnly) this.options.publicWillys = true;
       if ([5, 20].includes(this.period.seconds)) this.period.seconds = 10;
       Object.assign(this.period, {
@@ -2117,6 +2631,11 @@ export default {
     },
     async send(contact) {
       if (this.preview || this.sending || !this.canProceed) return;
+      if (this.offerChanged) {
+        this.sendError =
+          "Uppdatera eller släpp den aktiva offerten i säljpanelen först.";
+        return;
+      }
       this.sending = true;
       this.sendError = "";
       try {
@@ -2130,6 +2649,8 @@ export default {
         const submitted = { ...contact };
         const response = await this.request("booking", {
           ...this.payload,
+          offerToken: this.activeOffer?.token,
+          offerRevision: this.activeOffer?.revision,
           contact: submitted,
           binding: this.binding,
           challenge: submitted.challenge,
@@ -2137,7 +2658,15 @@ export default {
         });
         if (catalog !== this.catalog) return;
         if (this.$refs.draft?.matches) this.$refs.draft.remove();
-        this.receipt = { ...response, summary, contact: submitted };
+        this.receipt = {
+          ...response,
+          summary,
+          binding: this.binding,
+          date: todayInSweden(),
+          contact: submitted,
+          offerRef: this.activeOffer?.ref,
+        };
+        this.detachOffer();
         window.scrollTo(0, 0);
       } catch (error) {
         if (error.status === 401 && this.staff) return this.loadCatalog();

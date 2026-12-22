@@ -61,13 +61,15 @@ function setup(t) {
     ],
     selection: { seconds: 5, materials: [{ id: "x", count: 2 }] },
     quote: {
+      metrics: { screens: 1, monthly: 0, missing: 1, views: 0 },
       total: 17,
+      media: 15,
       butikstv: 15,
       storbild_led: 0,
       golftv: 0,
       discount: 0,
       material: 2,
-      materialOptions: [{ id: "x", name: "Paket" }],
+      materialLines: [{ id: "x", name: "Paket", count: 2, cost: 2 }],
     },
   };
   return { request, messages };
@@ -254,6 +256,9 @@ test("Bokningsmejl och kvitto anger rätt grundperiod mellan andra skyltars delp
       schedules: { b: { mode: "periods", periods } },
     };
     request.periods = campaignPeriods(request.stores, request.selection);
+    request.quote.materialLines = [];
+    request.quote.material = 0;
+    request.quote.total = request.quote.media;
     request.quote.items = [
       { id: "a", schedule: "Alla dagar", activeDays: 28 },
       {
@@ -281,7 +286,9 @@ test("Bokningsmejl och kvitto anger rätt grundperiod mellan andra skyltars delp
 test("Portalens instruktioner för Butiks-TV följer med både bokning och kvitto", async (t) => {
   const { request, messages } = setup(t);
   request.selection.materials = [{ id: "prod_portalen", count: 1 }];
-  request.quote.materialOptions = [{ id: "prod_portalen", name: "Portalen" }];
+  request.quote.materialLines = [
+    { id: "prod_portalen", name: "Portalen", count: 1, cost: 2 },
+  ];
   await sendBooking(request);
   assert.equal(messages.length, 2);
   for (const mail of messages) {
@@ -322,7 +329,7 @@ test("Storbildsmejl anger rätt materialformat per skärm även utan Portalen", 
       materials: [{ id, count: 1 }],
     };
     request.periods = campaignPeriods(request.stores, request.selection);
-    request.quote.materialOptions = [{ id, name: "Material" }];
+    request.quote.materialLines = [{ id, name: "Material", count: 1, cost: 2 }];
     await sendBooking(request);
     assert.equal(messages.length, 3);
     for (const mail of messages) {

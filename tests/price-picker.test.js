@@ -33,6 +33,8 @@ import {
   campaignPeriodText,
   campaignText,
   offerDocument,
+  offerSections,
+  offerText,
   bookingText,
   portalGuide,
 } from "../shared/price-picker/document.js";
@@ -116,6 +118,7 @@ test("Publika svar innehåller bara summerade priser och tillåtna material", ()
     materials: [{ id: film.id, count: 2 }],
     role: "admin",
     price: 0,
+    tvPriceFactor: 0,
   });
   assert.equal(result.total, 145);
   assert.equal(result.leadDays, 5);
@@ -126,6 +129,7 @@ test("Publika svar innehåller bara summerade priser och tillåtna material", ()
   assert.equal("items" in result, false);
   assert.equal("mediaDiscount" in result, false);
   assert.equal("breakdown" in result, false);
+  assert.equal("tvPriceFactor" in result, false);
   for (const selection of [
     { discountPct: 1 },
     { discountKr: 1 },
@@ -455,15 +459,15 @@ test("Ljudläggning ersätter kvalitetssäkring för valda filmer inom totalanta
       "customer",
       {
         materials: [
-          { ...film, id: "btv_ready", price: 600 },
-          { ...film, id: "btv_ready_audio", price: 1200 },
+          { ...film, id: "btv_ready", price: 5 },
+          { ...film, id: "btv_ready_audio", price: 13 },
         ],
       },
     ).material;
-  assert.equal(cost(1, 0), 600);
-  assert.equal(cost(1, 1), 1200);
-  assert.equal(cost(3, 2), 3000);
-  assert.equal(cost(1, 2), 1200);
+  assert.equal(cost(1, 0), 5);
+  assert.equal(cost(1, 1), 13);
+  assert.equal(cost(3, 2), 31);
+  assert.equal(cost(1, 2), 13);
   assert.equal(cost(0, 2), 0);
 });
 
@@ -529,6 +533,9 @@ test("Jämförelsen använder samma pris, rabatt och engångskostnad som det fak
   const current = calculateQuote(input);
   const result = comparePeriods(input, current);
   assert.equal(result.monthly, Math.round((61 * 3 - 9 + 37) / 3));
+  assert.deepEqual(result.savings, {
+    monthly: result.monthly - result.annual.monthly,
+  });
   const annual = quote([tv], { ...input.selection, months: 12 }, "sales");
   assert.deepEqual(result.annual, {
     monthly: Math.round(annual.total / 12),
@@ -568,6 +575,7 @@ test("LED och inomhus jämförs separat och helår ger samma total som 52 veckor
   const mixed = comparePeriods(input, calculateQuote(input));
   assert.equal(mixed.weekly, 21);
   assert.equal(mixed.monthly, 31);
+  assert.equal(mixed.savings, undefined);
   assert.deepEqual(mixed.annual, {
     weekly: 18,
     monthly: 23,
@@ -587,6 +595,10 @@ test("LED och inomhus jämförs separat och helår ger samma total som 52 veckor
     assert.equal(
       comparePeriods(annual, calculateQuote(annual)).annual,
       undefined,
+    );
+    assert.equal(
+      comparePeriods(annual, calculateQuote(annual)).annualSelected,
+      true,
     );
   }
 });
@@ -796,11 +808,11 @@ test("Kundofferten specificerar medier, enhetspriser och helår utan att röja e
     role: "admin",
     selection: { start: "2027-01-01", weeks: 4, months: 3 },
   };
-  const document = (input) => {
+  const sheet = (input) => {
     const q = calculateQuote(input);
     q.comparison = comparePeriods(input, q);
     q.periods = campaignPeriods(input.stores, input.selection);
-    return offerDocument(
+    return offerSections(
       { ...input, quote: q },
       {
         ref: "TEST",
@@ -809,22 +821,32 @@ test("Kundofferten specificerar medier, enhetspriser och helår utan att röja e
       },
     );
   };
-  const text = document(input);
+  const text = offerText(sheet(input));
   assert.match(text, /Sändningstid Storbild LED · 96 kr/);
   assert.match(text, /Sändningstid Inomhusskärm · 69 kr/);
   assert.match(text, /Jämförelsepris · 24 kr\/vecka \+ 23 kr\/månad/);
   assert.match(text, /Helår · 24 kr\/vecka \+ 23 kr\/månad · 1\s524 kr\/år/);
-  const fixed = document({
+  const fixedSheet = sheet({
     ...input,
     selection: { ...input.selection, customTotal: 125 },
   });
+  assert.equal(fixedSheet.campaign.regular, null);
+  assert.deepEqual(fixedSheet.campaign.costs, []);
+  assert.deepEqual(fixedSheet.campaign.rates, []);
+  assert.doesNotMatch(
+    JSON.stringify(fixedSheet),
+    /96 kr|69 kr|165 kr|basePrice|unitPrice|commission/,
+  );
+  const fixed = offerText(fixedSheet);
   assert.match(fixed, /125 kr/);
   assert.doesNotMatch(fixed, /Sändningstid|Jämförelsepris|Helår|96 kr|69 kr/);
-  const signs = document({
-    ...input,
-    stores: [led, offer],
-    selection: { ...input.selection, signTotals: { d: 60 } },
-  });
+  const signs = offerText(
+    sheet({
+      ...input,
+      stores: [led, offer],
+      selection: { ...input.selection, signTotals: { d: 60 } },
+    }),
+  );
   assert.match(signs, /Sändningstid Storbild LED · 96 kr/);
   assert.match(signs, /Storbild på offert · 60 kr/);
   assert.match(signs, /Summa exkl. moms 156 kr/);
@@ -858,6 +880,11 @@ test("En kampanj som även rabatterar produktion fördelar bara medierabatten p�
   const quote = calculateQuote(input);
   assert.equal(quote.total, 50);
   assert.equal(quote.mediaDiscount, 30);
+  assert.equal(quote.media, 60);
+  assert.equal(quote.regularTotal, 100);
+  assert.equal(quote.adjustment, -50);
+  assert.equal(quote.breakdown.materialNet, 20);
+  assert.equal(quote.breakdown.totalAdjustment, 0);
   const result = comparePeriods(input, quote);
   assert.equal(result.weekly, 15);
   assert.equal(result.monthly, 16);
@@ -1973,16 +2000,22 @@ test("Fast rabatt förbrukar först rabattutrymmet utan provision, även vid kam
     regularNet: 46,
     commissionNet: 71,
     materialDiscount: 0,
+    materialNet: 0,
+    totalAdjustment: 0,
   });
   assert.deepEqual(seller(4), {
     regularNet: 45,
     commissionNet: 70,
     materialDiscount: 0,
+    materialNet: 0,
+    totalAdjustment: 0,
   });
   assert.deepEqual(seller(999), {
     regularNet: 45,
     commissionNet: 69,
     materialDiscount: 0,
+    materialNet: 0,
+    totalAdjustment: 0,
   });
   const admin = quote(stores, { discountKr: 50 }, "admin");
   assert.equal(admin.breakdown.regularNet, 0);
@@ -2003,10 +2036,14 @@ test("Säljarkalkylens nettorader stämmer efter mängdrabatt, provisionsgränse
   assert.equal(commission.salesDiscount, 1);
   assert.equal(regular.volumeDiscount, 23);
   assert.equal(regular.salesDiscount, 3);
+  assert.equal(regular.volumeDiscountPct, (23 * 100) / 71);
+  assert.equal(regular.salesDiscountPct, (3 * 100) / 48);
   assert.deepEqual(result.breakdown, {
     commissionNet: 70,
     regularNet: 45,
     materialDiscount: 0,
+    materialNet: 0,
+    totalAdjustment: 0,
   });
   assert.equal(regular.net + commission.net, result.total);
   const excluded = quote(
@@ -2041,6 +2078,28 @@ test("Säljarkalkylens nettorader stämmer efter mängdrabatt, provisionsgränse
       q.total,
     );
   }
+});
+
+test("Säljarkalkylen skiljer fast pris från rabatt och hanterar nollbelopp", () => {
+  const q = quote(
+    [tv],
+    {
+      customTotal: 98,
+      customMaterial: 10,
+      discountKr: 5,
+      materials: [{ id: film.id, count: 2 }],
+    },
+    "admin",
+  );
+  assert.equal(q.regularTotal, 81);
+  assert.equal(q.adjustment, 17);
+  assert.equal(q.breakdown.regularNet, 66);
+  assert.equal(q.breakdown.materialNet, 10);
+  assert.equal(q.breakdown.totalAdjustment, 22);
+  assert.equal(q.total, 98);
+  const zero = quote([tv], { unitPrices: { a: 0 } }, "admin");
+  assert.equal(zero.items[0].volumeDiscountPct, null);
+  assert.equal(zero.items[0].salesDiscountPct, null);
 });
 
 test("Periodsteget och intern utskrift kombinerar delperioder med veckoschema", () => {
@@ -2223,4 +2282,122 @@ test("Offert och bokningskopia har platsfakta, Portalen och valda företagsuppgi
   ])
     assert.ok(copy.includes(value));
   assert.doesNotMatch(copy, /privat anteckning/);
+});
+
+test("Butiks-TV:s visningsandel kan bara ändras av admin och påverkar kampanj, schema och jämförelser", () => {
+  const config = {
+    ...pricing,
+    butiksTvHalfSovFactor: 0.54,
+    butiksTvLoopSeconds: 240,
+  };
+  for (const [tvSov, expected] of [
+    ["quarter", 19],
+    ["half", 38],
+    ["full", 71],
+    ["double", 142],
+    [5, 85],
+    [6.25, 107],
+    [50, 355],
+    [0.05, 4],
+  ]) {
+    const selection = { tvSov, start: "2090-01-01", months: 1, seconds: 10 };
+    const input = { stores: [tv], selection, pricing: config, role: "admin" };
+    const result = calculateQuote(input);
+    assert.equal(result.total, expected);
+    assert.equal(comparePeriods(input, result).monthly, expected);
+    assert.match(result.tvShare.label, /visningsandel/);
+    assert.equal("factor" in result.tvShare, false);
+    if (tvSov === "half") assert.equal(result.tvShare.pricePercent, 54);
+    for (const role of ["sales", "customer"])
+      assert.throws(() => calculateQuote({ ...input, role }), RangeError);
+  }
+  for (const invalid of [undefined, 0, "0.5", 1.5]) {
+    assert.throws(
+      () =>
+        quote([tv], { tvSov: "half" }, "admin", {
+          pricing: { ...config, butiksTvHalfSovFactor: invalid },
+        }),
+      /Pris saknas/,
+    );
+  }
+  for (const tvSov of ["wrong", 0, {}, 50.1, false])
+    assert.throws(
+      () => quote([tv], { tvSov }, "admin", { pricing: config }),
+      RangeError,
+    );
+  assert.throws(() => quote([tv], { tvSov: 5 }, "admin"), /Slinglängd/);
+  assert.throws(() => quote([led], { tvSov: "half" }, "admin"), RangeError);
+  const selection = {
+    start: "2090-01-01",
+    tvSov: "half",
+    schedules: { a: { mode: "weekdays", weekdays: [1, 3] } },
+  };
+  assert.equal(
+    quote([tv], selection, "admin", { pricing: config }).items[0].basePrice,
+    38,
+  );
+});
+
+test("Portalen för Butiks-TV tillåter endast 5, 8, 10 eller 15 sekunder", () => {
+  const extra = {
+    materials: [{ ...film, id: "prod_portalen", salesOnly: true }],
+  };
+  const run = (seconds) =>
+    quote(
+      [tv],
+      { seconds, materials: [{ id: "prod_portalen", count: 1 }] },
+      "sales",
+      extra,
+    );
+  for (const n of [5, 8, 10, 15]) assert.equal(run(n).material, 37);
+  for (const n of [5.5, 7.5, 12, 20]) assert.throws(() => run(n), /Portalen/);
+});
+
+test("Fastpris kan inte kombineras med provision, flera butiker, egna scheman, specialpris eller annat material", () => {
+  const campaign = {
+    id: "six",
+    flow: "butikstv",
+    type: "fixed_monthly",
+    fixedMonths: 6,
+    filmSeconds: 5,
+    includedMaterialPrice: 17,
+    value: 29,
+  };
+  const extra = {
+    pricing: {
+      ...pricing,
+      standardPrices: { m6: { len5: 80 } },
+      campaigns: [campaign],
+    },
+    materials: [{ ...film, id: "btv_ready_audio", price: 17 }],
+  };
+  const run = (changes = {}, stores = [tv]) =>
+    quote(
+      stores,
+      {
+        campaignId: "six",
+        start: "2090-01-01",
+        months: 6,
+        seconds: 5,
+        materials: [{ id: "btv_ready_audio", count: 1 }],
+        ...changes,
+      },
+      "admin",
+      extra,
+    );
+  assert.equal(run().total, 174);
+  for (const change of [
+    { end: "2090-06-15" },
+    { seconds: 10 },
+    { customTotal: 1 },
+    { tierMonths: 6 },
+    { discountPct: 3 },
+    { tvSov: "double" },
+    { unitPrices: { a: 500 } },
+    { materials: [] },
+    { schedules: { a: { mode: "weekdays", weekdays: [1] } } },
+  ])
+    assert.throws(() => run(change), RangeError);
+  assert.throws(() => run({}, [internal]), RangeError);
+  assert.throws(() => run({}, [tv, { ...tv, id: "new" }]), RangeError);
 });

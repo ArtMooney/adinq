@@ -249,6 +249,8 @@ export const price_picker_settings = sqliteTable("price_picker_settings", {
     .notNull()
     .default("Icke bindande förfrågan"),
   partnerEmail: text("partner_email"),
+  fixedCampaignFrom: text("fixed_campaign_from"),
+  fixedCampaignUntil: text("fixed_campaign_until"),
 });
 
 export const price_picker_images = sqliteTable("price_picker_images", {
@@ -268,15 +270,34 @@ export const price_picker_requests = sqliteTable(
   (t) => [index("price_picker_requests_created_at").on(t.createdAt)],
 );
 
-// Only sealed content is persisted. The original link token stays with the recipient.
+// The sequence survives expiry and deletion. Only the encrypted index contains
+// the customer link, internal title and searchable customer details.
+export const price_picker_offer_numbers = sqliteTable(
+  "price_picker_offer_numbers",
+  {
+    year: integer("year").primaryKey(),
+    sequence: integer("sequence").notNull(),
+  },
+);
 export const price_picker_offers = sqliteTable(
   "price_picker_offers",
   {
     tokenHash: text("token_hash").primaryKey(),
     sealed: text("sealed").notNull(),
+    owner: text("owner"),
+    summary: text("summary"),
+    revision: integer("revision").notNull().default(1),
+    savedAt: integer("saved_at"),
+    orderRef: text("order_ref"),
+    orderedAt: integer("ordered_at"),
+    orderMode: text("order_mode"),
     expiresAt: integer("expires_at").notNull(),
   },
-  (t) => [index("price_picker_offers_expires_at").on(t.expiresAt)],
+  (t) => [
+    index("price_picker_offers_expires_at").on(t.expiresAt),
+    index("price_picker_offers_owner").on(t.owner, t.savedAt),
+    index("price_picker_offers_saved_at").on(t.savedAt),
+  ],
 );
 export const price_picker_sign_history = sqliteTable(
   "price_picker_sign_history",

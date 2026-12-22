@@ -4,8 +4,17 @@ export default {
       return savedPosition;
     }
 
+    // Prisväljarens länkar är nycklar, inte ankare. Låt sidan läsa klart
+    // och behålla offertlänken även efter omladdning.
+    if (
+      /^\/prisvaljare\/?$/.test(to.path) &&
+      /^#(?:o|offert|kampanj)=/.test(to.hash)
+    ) {
+      return { top: 0 };
+    }
     if (to.hash) {
       setTimeout(() => {
+        if (window.location.hash !== to.hash) return;
         window.history.replaceState(
           history.state,
           "",

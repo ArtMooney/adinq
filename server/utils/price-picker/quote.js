@@ -11,14 +11,14 @@ export async function pickerQuote(event, { compare = false } = {}) {
   const db = await pickerRequest(event);
   const identity = await pickerIdentity(event, db);
   const body = await readBody(event);
-  return validatePickerSelection(db, identity, body, compare);
+  return validatePickerSelection(db, identity, body, { compare });
 }
 
 export async function validatePickerSelection(
   db,
   identity,
   body,
-  compare = false,
+  { compare = false, issuedOffer = false } = {},
 ) {
   const { flow, ids, selection } = body || {};
   if (body?.staffView && identity.role === "customer")
@@ -41,6 +41,7 @@ export async function validatePickerSelection(
   } = await loadPicker(db, identity.role, {
     flow,
     ids,
+    issuedOffer,
     willys: flow === "butikstv" && !!selection.willysDays,
   });
   const selected = new Set(ids);

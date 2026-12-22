@@ -13,7 +13,12 @@ async function sealOptions(config, type) {
     name: "adinq-picker-" + type,
     cookie: false,
     sessionHeader: false,
-    maxAge: { offer: 367 * 86400, share: 30 * 86400, copy: 600 }[type],
+    maxAge: {
+      offer: 367 * 86400,
+      offerIndex: 367 * 86400,
+      share: 30 * 86400,
+      copy: 600,
+    }[type],
     password: await pickerHash(JSON.stringify([type, "v1", secret])),
   };
 }
@@ -31,7 +36,11 @@ export async function unsealPickerData(event, config, type, token) {
   ).catch(() => null);
   if (
     !saved?.data ||
-    !(type === "copy" ? saved.data.reference : saved.data.campaign)
+    !(type === "copy"
+      ? saved.data.reference
+      : type === "offerIndex"
+        ? saved.data.token
+        : saved.data.campaign)
   )
     invalidPickerLink();
   return saved.data;

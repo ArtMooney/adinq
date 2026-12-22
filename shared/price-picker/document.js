@@ -65,7 +65,6 @@ function specifications(store, selection, legacy) {
   const minimum = dailyViews(store, selection, "minViewsPerScreen");
   const seconds = tv ? store.maxSeconds : store.spotLength || store.maxSeconds;
   return [
-    tv ? store.chain : null,
     double
       ? "1 dubbelsidig skärm"
       : count + (count === 1 ? " skärm" : " skärmar"),
@@ -86,19 +85,11 @@ function specifications(store, selection, legacy) {
     .join(" · ");
 }
 
-function locationFacts(store, selection, detailed, legacy) {
-  return [
-    store.name,
-    detailed
-      ? [store.address, store.city].filter(Boolean).join(", ")
-      : store.city,
-    store.mediaType === "golftv"
-      ? "Inomhusskärm"
-      : store.mediaType?.startsWith("storbild_")
-        ? "Storbild"
-        : null,
-    detailed ? specifications(store, selection, legacy) : store.resolution,
-  ]
+// Older offers store plain text. New rows keep the columns separate for
+// printing. Keep the text order stable for email and existing offer checks.
+function placeLine(row) {
+  if (typeof row === "string") return row;
+  return [row.name, row.address, row.kind, row.spec, row.period]
     .filter(Boolean)
     .join(" · ");
 }
@@ -107,29 +98,35 @@ function offerPrice(amount) {
   return amount.toLocaleString("sv-SE") + " kr";
 }
 
-export function offerMediaLines({ stores, quote, selection }) {
+function mediaRows({ stores, quote, selection }) {
   if (selection.customTotal != null) return [];
   const types = new Set(stores.map((s) => s.mediaType));
-  const signs = new Set(
-    stores.filter((s) => s.mediaType === "storbild_offert").map((s) => s.id),
-  );
-  // Prissatta offertskyltar ingår i totalsumman för storbild.
-  const signTotal =
-    quote.items?.reduce(
-      (sum, row) => sum + (signs.has(row.id) ? (row.total ?? 0) : 0),
-      0,
-    ) ?? 0;
   return [
-    types.has("butikstv") &&
-      "Sändningstid Butiks-TV · " + offerPrice(quote.butikstv),
-    types.has("storbild_led") &&
-      "Sändningstid Storbild LED · " +
-        offerPrice(quote.storbild_led - signTotal),
-    types.has("golftv") &&
-      "Sändningstid Inomhusskärm · " + offerPrice(quote.golftv),
-    signTotal > 0 && "Storbild på offert · " + offerPrice(signTotal),
-    quote.quoteCount > 0 && "Storbild på offert · Prissätts separat",
-  ].filter(Boolean);
+    types.has("butikstv") && [
+      "Sändningstid Butiks-TV",
+      offerPrice(quote.butikstv),
+    ],
+    types.has("storbild_led") && [
+      "Sändningstid Storbild LED",
+      offerPrice(quote.ledTotal ?? quote.storbild_led),
+    ],
+    types.has("golftv") && [
+      "Sändningstid Inomhusskärm",
+      offerPrice(quote.golftv),
+    ],
+    quote.signTotal > 0 && ["Storbild på offert", offerPrice(quote.signTotal)],
+    quote.quoteCount > 0 && ["Storbild på offert", "Prissätts separat"],
+  ]
+    .filter(Boolean)
+    .map(([label, amount]) => ({ label, amount, medium: true }));
+}
+
+function costLine(row) {
+  return row.label + (row.medium ? " · " : " ") + row.amount;
+}
+
+export function offerMediaLines(summary) {
+  return mediaRows(summary).map(costLine);
 }
 
 function offerComparison({ comparison, material }, includeAnnual = true) {
@@ -158,7 +155,11 @@ function offerComparison({ comparison, material }, includeAnnual = true) {
 }
 
 // De första offerterna saknade filmformat och visade endast platsdatum vid blandade perioder.
-export function campaignLocations({
+export function campaignLocations(summary) {
+  return locationRows(summary).map(placeLine);
+}
+
+function locationRows({
   quote: q,
   selection: s,
   stores,
@@ -190,23 +191,69 @@ export function campaignLocations({
     const schedule = row?.schedule
       ? row.schedule + " · " + row.activeDays + " dagar"
       : null;
-    return [
-      locationFacts(store, s, detailed, legacy),
-      (booking || clipboard) && !tv ? screenFormat(store) : null,
-      row?.total === null ? "Enligt separat offert" : null,
-      share,
-      (mixedPeriods || (detailed && !legacy) || clipboard) &&
-        locationPeriod(store, s),
-      schedule,
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    return {
+      name: store.name,
+      address: detailed
+        ? [store.address, store.city].filter(Boolean).join(", ")
+        : store.city,
+      kind:
+        store.mediaType === "golftv"
+          ? "Inomhusskärm"
+          : store.mediaType?.startsWith("storbild_")
+            ? "Storbild"
+            : detailed && tv
+              ? store.chain
+              : null,
+      spec: [
+        detailed ? specifications(store, s, legacy) : store.resolution,
+        (booking || clipboard) && !tv ? screenFormat(store) : null,
+        row?.total === null ? "Enligt separat offert" : null,
+        share,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      period: [
+        (mixedPeriods || (detailed && !legacy) || clipboard) &&
+          locationPeriod(store, s),
+        schedule,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    };
   });
 }
 
 // Only include the information agreed for this campaign. No workbook rows,
 // internal rates, occupancy data, customer notes or billing information.
 export function campaignText(summary) {
+  return sectionsText(campaignSections(summary));
+}
+
+function sectionsText({
+  overview,
+  places,
+  materials,
+  costs,
+  total,
+  rates,
+  portal,
+}) {
+  // Ordningen och avgränsarna ingår i kontrollen av tidigare utfärdade länkar.
+  return [
+    ...overview,
+    ...places.map(placeLine),
+    ...materials,
+    ...costs.map(costLine),
+    costLine(total),
+    ...rates,
+    portal,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+// Samma kunduppgifter för utskrift, mejl och kontroll av sparade villkor.
+function campaignSections(summary) {
   const {
     quote: q,
     periods = q.periods,
@@ -219,95 +266,191 @@ export function campaignText(summary) {
   const signedLabel = s.offerLabel;
   // Behåll det befintliga jämförelseunderlaget för redan delade offerter.
   const price = detailed ? offerPrice : (amount) => amount + " kr";
-  const screens = stores.reduce((sum, store) => {
-    const double =
-      store.mediaType?.startsWith("storbild_") && store.screens === 2;
-    return sum + (double ? 1 : store.screens || 1);
-  }, 0);
+  const { screens, monthly } = q.metrics;
   const tv = stores[0].mediaType === "butikstv";
-  const monthly = Math.round(
-    4.33 * stores.reduce((sum, store) => sum + (store.footfall || 0), 0),
+  const materials = q.materialLines.map(
+    ({ count, name }) => count + " × " + name,
   );
-  const materials = (s.materials ?? []).map(({ id, count }) => {
-    const item = q.materialOptions.find((m) => m.id === id);
-    return count + " × " + item.name;
-  });
-  const views =
-    detailed && !tv
-      ? stores.reduce((sum, store) => sum + dailyViews(store, s), 0)
-      : 0;
-  return [
-    signedLabel,
-    stores.length +
-      (stores.length === 1 ? " plats" : " platser") +
-      " · " +
-      screens +
-      (screens === 1 ? " skärm" : " skärmar"),
-    monthly
-      ? "Uppskattad räckvidd " +
-        monthly.toLocaleString("sv-SE") +
-        (tv ? " besök" : " passager") +
-        "/månad"
-      : null,
-    views
-      ? "Visningar per dag på valda skärmar · " + views.toLocaleString("sv-SE")
-      : null,
-    ...periods.map(campaignPeriodText),
-    tv ? s.seconds + " sekunder" : null,
-    ...campaignLocations(summary),
-    stores.some(isPartner)
-      ? "ADinQ kontrollerar tillgänglighet på partnerplatser före bokning."
-      : null,
-    ...materials,
-    ...(detailed ? offerMediaLines(summary) : []),
-    !detailed && s.customTotal == null && q.quoteCount !== stores.length
-      ? "Sändningstid " + (q.butikstv + q.storbild_led + q.golftv) + " kr"
-      : null,
-    s.customTotal == null && materials.length
-      ? "Produktion " + price(q.material)
-      : null,
-    q.discount && s.customTotal == null
-      ? (s.discountLabel || "Rabatt") + " " + price(q.discount)
-      : null,
-    (q.quoteCount
-      ? "Delsumma exkl. moms och separat offert "
-      : "Summa exkl. moms ") +
-      price(q.total) +
-      (!materials.length ? " (material tillkommer)" : ""),
-    ...((detailed || clipboard) && s.customTotal == null
-      ? offerComparison(q, detailed)
-      : []),
-    detailed || booking ? portalInstructions(s, stores, booking) : null,
-  ]
-    .filter(Boolean)
-    .join("\n");
+  const views = detailed && !tv ? q.metrics.views : 0;
+  const placeCount =
+    stores.length + (stores.length === 1 ? " plats" : " platser");
+  const screenCount = screens + (screens === 1 ? " skärm" : " skärmar");
+  const reach = monthly
+    ? monthly.toLocaleString("sv-SE") + (tv ? " besök" : " passager")
+    : "";
+  const periodLines = periods.map(campaignPeriodText);
+  const duration = tv ? s.seconds + " sekunder" : "";
+  const plan = q.fixed
+    ? `Fastpris · ${price(q.fixed.monthly)}/mån i ${q.fixed.months} månader`
+    : "";
+  const daily = views ? views.toLocaleString("sv-SE") : "";
+  return {
+    overview: [
+      signedLabel,
+      placeCount + " · " + screenCount,
+      reach && "Uppskattad räckvidd " + reach + "/månad",
+      daily && "Visningar per dag på valda skärmar · " + daily,
+      ...periodLines,
+      duration,
+      q.tvShare?.label,
+      plan,
+      q.fixed ? "Kampanjvillkor · " + q.fixed.note : null,
+    ].filter(Boolean),
+    ...(detailed && {
+      media: tv ? "Butiks-TV" : "Storbild",
+      metrics: [
+        [tv ? "Valda butiker" : "Valda platser", String(stores.length)],
+        ["Antal skärmar", String(screens)],
+        daily
+          ? ["Visningar / dag", daily]
+          : ["Räckvidd / månad", reach || "Ej angiven"],
+        [
+          "Kampanjperiod",
+          periods
+            .map(({ start, end }) =>
+              start === end ? start : start + " – " + end,
+            )
+            .join("\n"),
+        ],
+      ],
+      highlights: [
+        signedLabel,
+        duration,
+        q.tvShare?.label,
+        plan,
+        daily && reach && "Räckvidd " + reach + "/månad",
+      ].filter(Boolean),
+      periodDetails:
+        periods.length > 1 || periods.some((p) => p.dates || p.start === p.end)
+          ? periodLines
+          : [],
+      condition: q.fixed?.note,
+      regular:
+        q.discount > 0 && s.customTotal == null ? price(q.regularTotal) : null,
+    }),
+    places: locationRows(summary),
+    materials: [
+      stores.some(isPartner)
+        ? "ADinQ kontrollerar tillgänglighet på partnerplatser före bokning."
+        : null,
+      ...materials,
+    ].filter(Boolean),
+    costs: [
+      ...(detailed ? mediaRows(summary) : []),
+      !detailed &&
+        s.customTotal == null &&
+        q.quoteCount !== stores.length && {
+          label: "Sändningstid",
+          amount: price(q.media),
+        },
+      s.customTotal == null &&
+        materials.length > 0 && {
+          label: q.fixed ? "Ljudläggning inkl. kvalitetssäkring" : "Produktion",
+          amount: price(q.material),
+        },
+      q.discount &&
+        s.customTotal == null && {
+          label: s.discountLabel || "Rabatt",
+          amount: price(q.discount),
+          discount: true,
+        },
+    ].filter(Boolean),
+    total: {
+      label: q.quoteCount
+        ? "Delsumma exkl. moms och separat offert"
+        : "Summa exkl. moms",
+      amount:
+        price(q.total) + (!materials.length ? " (material tillkommer)" : ""),
+    },
+    rates:
+      (detailed || clipboard) && s.customTotal == null
+        ? offerComparison(q, detailed)
+        : [],
+    portal: detailed || booking ? portalInstructions(s, stores, booking) : null,
+  };
 }
 
-export function offerDocument(
+export function offerSections(
   summary,
-  { ref, customer, seller, until, preliminary = false, receipt = false },
+  {
+    ref,
+    customer,
+    seller,
+    until,
+    preliminary = false,
+    receipt = false,
+    issued,
+  },
 ) {
+  return {
+    heading: ref
+      ? (preliminary ? "Preliminär offert " : "Offert ") + ref
+      : "Prisförslag",
+    // These are also returned by the public offer link. Only project
+    // the same contact fields as the original customer-facing text.
+    header: {
+      ref,
+      issued:
+        issued ??
+        new Date().toLocaleDateString("sv-SE", {
+          timeZone: "Europe/Stockholm",
+        }),
+      until,
+      preliminary,
+      customer: [
+        customer.company,
+        customer.name,
+        receipt && customer.orgNr ? "Org.nr " + customer.orgNr : "",
+        receipt && customer.payment
+          ? "Betalningsintervall · " + customer.payment
+          : "",
+      ].filter(Boolean),
+      seller: [seller.name, seller.phone, seller.email].filter(Boolean),
+    },
+    details: [
+      [customer.company, customer.name].filter(Boolean).join(" · "),
+      receipt && customer.orgNr ? "Org.nr " + customer.orgNr : "",
+      receipt && customer.payment
+        ? "Betalningsintervall · " + customer.payment
+        : "",
+      until ? "Gäller till och med " + until : "",
+      ["Säljare", seller.name, seller.email, seller.phone]
+        .filter(Boolean)
+        .join(" · "),
+    ].filter(Boolean),
+    campaign: campaignSections({
+      ...summary,
+      detailed: true,
+      // En del importer har redan postort sist i gatuadressen.
+      stores: summary.stores.map((store) =>
+        store.city &&
+        store.address
+          ?.toLocaleLowerCase("sv-SE")
+          .endsWith(" " + store.city.toLocaleLowerCase("sv-SE"))
+          ? { ...store, city: "" }
+          : store,
+      ),
+    }),
+    notes: [
+      !receipt && summary.quote.shortLead
+        ? "Startdatumet behöver stämmas av med ADinQ."
+        : "",
+      receipt
+        ? "Prisförslag för det inskickade ärendet. Underlaget ändrar inte ärendet."
+        : "Detta är ett prisförslag. Ingen bokning har gjorts.",
+    ].filter(Boolean),
+  };
+}
+export function offerText(sheet) {
   return [
-    "ADinQ · " + (preliminary ? "Preliminär offert " : "Offert ") + ref,
-    [customer.company, customer.name].filter(Boolean).join(" · "),
-    receipt && customer.orgNr ? "Org.nr " + customer.orgNr : "",
-    receipt && customer.payment
-      ? "Betalningsintervall · " + customer.payment
-      : "",
-    until ? "Gäller till och med " + until : "",
-    ["Säljare", seller.name, seller.email, seller.phone]
-      .filter(Boolean)
-      .join(" · "),
-    campaignText({ ...summary, detailed: true }),
-    preliminary && summary.quote.shortLead
-      ? "Startdatumet behöver stämmas av med ADinQ."
-      : "",
-    receipt
-      ? "Prisförslag för det inskickade ärendet. Underlaget ändrar inte ärendet."
-      : "Detta är ett prisförslag. Ingen bokning har gjorts.",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+    "ADinQ · " + sheet.heading,
+    ...sheet.details,
+    sectionsText(sheet.campaign),
+    ...sheet.notes,
+  ].join("\n\n");
+}
+export function offerDocument(summary, options) {
+  return offerText(offerSections(summary, options));
 }
 
 export function bookingText(text, contact, reference, binding) {

@@ -1,7 +1,7 @@
 <template>
   <div
     v-if="rows?.length"
-    class="min-w-0 space-y-3 border-t border-white/20 pt-4 text-xs"
+    class="office:border-(--line) min-w-0 space-y-3 border-t border-white/20 pt-4 text-xs"
   >
     <h3 class="font-body mb-0 text-sm font-semibold">
       {{ overview ? "Periodöversikt" : "Visningsschema" }}
@@ -25,7 +25,7 @@
           <tr
             v-for="slice in overview.slices"
             :key="slice.start"
-            class="border-t border-white/15 align-top print:break-inside-avoid"
+            class="office:border-(--line) border-t border-white/15 align-top print:break-inside-avoid"
           >
             <th scope="row" class="py-2 pr-2 font-normal">
               {{ slice.start }} – {{ slice.end }}
@@ -102,7 +102,7 @@
             <tr
               v-for="(row, i) in week.rows"
               :key="i"
-              class="border-t border-white/15 print:break-inside-avoid"
+              class="office:border-(--line) border-t border-white/15 print:break-inside-avoid"
             >
               <th
                 scope="row"
@@ -126,7 +126,7 @@
             </tr>
           </tbody>
           <tfoot v-if="rows.length > 1">
-            <tr class="border-t border-white/25">
+            <tr class="office:border-(--line) border-t border-white/25">
               <th scope="row" class="pt-1 text-left">Antal platser</th>
               <td v-for="(date, i) in week.dates" :key="date" class="pt-1">
                 {{ week.rows.filter((row) => row.days[i]).length }}

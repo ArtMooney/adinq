@@ -8,6 +8,7 @@ import {
   makeShare,
   openShare,
   createOffer,
+  manageOffers,
   previewOffer,
   openOffer,
   offerUrl,
@@ -65,13 +66,25 @@ export default defineEventHandler(async (event) => {
   }
   if (action === "openOffer") {
     const offer = await openOffer(event, db, config, body.token);
-    return { ...offer.view, canRequest: validLeadTime(offer.quote) };
+    return {
+      ...offer.view,
+      canRequest:
+        !offer.view.used &&
+        !offer.view.provisional &&
+        validLeadTime(offer.quote),
+    };
+  }
+  if (["listOffers", "loadOffer", "deleteOffer"].includes(action)) {
+    if (identity.role === "customer") throw createError({ statusCode: 403 });
+    return manageOffers(event, db, config, identity, body);
   }
   if (
     ![
       "share",
       "emailShare",
       "offer",
+      "saveOffer",
+      "updateOffer",
       "previewOffer",
       "emailOffer",
       "advice",
@@ -81,22 +94,29 @@ export default defineEventHandler(async (event) => {
   )
     throw createError({ statusCode: 400 });
   if (
-    ["offer", "previewOffer", "emailOffer", "partner", "production"].includes(
-      action,
-    ) &&
+    [
+      "offer",
+      "saveOffer",
+      "updateOffer",
+      "previewOffer",
+      "emailOffer",
+      "partner",
+      "production",
+    ].includes(action) &&
     identity.role === "customer"
   )
     throw createError({ statusCode: 403 });
+  const saving = ["offer", "saveOffer", "updateOffer"].includes(action);
   const reserve = async (key, total) =>
     reserveRequest(
       db,
       config,
       await pickerHash(
-        (action === "offer" ? identity.email : clientIp(event)) + ":" + action,
+        (saving ? identity.email : clientIp(event)) + ":" + action,
       ),
       action + ":" + key,
       total,
-      action === "offer" ? 30 : 3,
+      saving ? 30 : 3,
     );
   if (action === "advice" || action === "emailShare") {
     if (body.website || !validAddress(body.email))
@@ -163,6 +183,11 @@ export default defineEventHandler(async (event) => {
       offer.identity.role !== identity.role
     )
       throw createError({ statusCode: 403 });
+    if (offer.offerRevision !== (body.revision ?? 1) || offer.view.used)
+      throw createError({
+        statusCode: 409,
+        message: "Öppna den aktuella offerten innan du skickar den.",
+      });
     if (!validAddress(body.email))
       throw createError({
         statusCode: 400,
@@ -180,12 +205,9 @@ export default defineEventHandler(async (event) => {
     );
     return { ok: true };
   }
-  const request = await validatePickerSelection(
-    db,
-    identity,
-    body,
-    action === "previewOffer" || action === "offer",
-  );
+  const request = await validatePickerSelection(db, identity, body, {
+    compare: action === "previewOffer" || saving,
+  });
   const { selection, stores, quote } = request;
   if (action === "share") return makeShare(event, config, request);
   if (body.expectedTotal !== quote.total)
@@ -194,8 +216,11 @@ export default defineEventHandler(async (event) => {
       message: "Priset har ändrats. Uppdatera kalkylen.",
     });
   if (action === "previewOffer") return previewOffer(request);
-  if (action === "offer") {
-    if (!selection.materials?.length || !validLeadTime(quote))
+  if (saving) {
+    if (
+      action === "offer" &&
+      (!selection.materials?.length || !validLeadTime(quote))
+    )
       throw createError({
         statusCode: 400,
         message: "Kontrollera pris, material och startdatum.",
@@ -231,6 +256,8 @@ export default defineEventHandler(async (event) => {
         identity.phone,
         quote.periods.map((p) => p.label).join(" + "),
         selection.seconds ? selection.seconds + " sekunder" : null,
+        quote.tvShare?.label,
+        quote.fixed?.note,
         ...scheduleLines(stores, selection, quote),
         body.script.trim(),
       ]
@@ -263,6 +290,7 @@ export default defineEventHandler(async (event) => {
         "Kan ni bekräfta tillgänglighet för följande platser?",
         ...lines,
         selection.seconds + " sekunder",
+        quote.tvShare?.label,
         "Återkom gärna till " +
           [identity.name, identity.email, identity.phone]
             .filter(Boolean)

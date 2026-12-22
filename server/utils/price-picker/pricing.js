@@ -1,11 +1,19 @@
 import {
   shareRatio,
+  tvShare,
+  willysLocation,
+  monthEnd,
   screenWeeks,
   maxCampaignDays,
   rangeFor,
   activePlan,
 } from "#shared/price-picker/schedule.js";
-import { rankedSlots, priceScheduled, validateOptions } from "./schedule.js";
+import {
+  campaignMetrics,
+  rankedSlots,
+  priceScheduled,
+  validateOptions,
+} from "./schedule.js";
 import {
   campaignIntervals,
   intervalDays,
@@ -16,6 +24,7 @@ import {
 import {
   materialForSelection,
   productionForSeconds,
+  portalSeconds,
 } from "#shared/price-picker/materials.js";
 
 const monthTiers = [1, 3, 6, 12];
@@ -96,6 +105,25 @@ function resolveTier(store, automatic, requested, role, rules) {
   };
 }
 
+// Prisfaktorn hämtas ur det privata prisunderlaget. Den delade koden
+// behöver bara visningsandelen för exponering och beläggning.
+function pricedTvShare(selection, pricing) {
+  check(
+    Number.isSafeInteger(pricing.butiksTvLoopSeconds) &&
+      pricing.butiksTvLoopSeconds > 0,
+    "Slinglängd saknas för den valda visningsandelen.",
+  );
+  const share = tvShare(selection, pricing.butiksTvLoopSeconds);
+  const half = pricing.butiksTvHalfSovFactor;
+  if (share.ratio < 1)
+    check(
+      Number.isFinite(half) && half > 0 && half <= 1,
+      "Pris saknas för den valda visningsandelen.",
+    );
+  const factor = share.ratio >= 1 ? share.ratio : share.ratio * 2 * half;
+  return { ...share, factor };
+}
+
 function tvPrices(stores, pricing, selection, role, slice) {
   const { seconds, tierMonths, unitPrices } = selection;
   const period =
@@ -103,6 +131,7 @@ function tvPrices(stores, pricing, selection, role, slice) {
       ? { months: slice.units, tier: slice.tier }
       : tvPeriod(selection);
   const step = pricing.roundingStep;
+  const factor = selection.tvPriceFactor;
   const ranked = stores.map((store) => {
     const { tier, tierWarning } = resolveTier(
       store,
@@ -123,6 +152,7 @@ function tvPrices(stores, pricing, selection, role, slice) {
     if (adj && (adj.m !== 1 || adj.k !== 0)) {
       basePrice = Math.max(0, roundTo(basePrice * adj.m + adj.k, step));
     }
+    if (factor !== 1) basePrice = roundTo(basePrice * factor, step);
     const override = unitPrices[store.id];
     return {
       store,
@@ -160,7 +190,7 @@ function willysPrices(stores, butiksTv, pricing, selection, role) {
   // även när säljaren arbetar vidare med den i sin egen kalkyl.
   const packageRole = selection.publicWillys === true ? "customer" : role;
   const eligible = butiksTv.filter(
-    (store) => store.chain === "Willys" && canAccess(store, packageRole),
+    (store) => willysLocation(store) && canAccess(store, packageRole),
   );
   const ids = new Set(eligible.map((store) => store.id));
   check(
@@ -217,6 +247,17 @@ export function willysDurationPrices(pricing, days, maxSeconds, custom = 12) {
       )
       .map((n) => [n, willysAmount(pricing, days, n)]),
   );
+}
+
+// Visa bara lägsta valbara endagspris. Samma beräkning används i periodsteget.
+export function willysFromPrice(pricing, stores, role) {
+  const eligible = stores.filter(willysLocation);
+  if (!eligible.length || !pricing.willysRiks?.d1) return;
+  const maxSeconds = Math.min(15, maxFilmSeconds(eligible, role));
+  const prices = Object.values(
+    willysDurationPrices(pricing, 1, maxSeconds, 5),
+  ).filter((value) => Number.isSafeInteger(value) && value >= 0);
+  if (prices.length) return Math.min(...prices);
 }
 
 function screenPrices(stores, pricing, selection, role, slice) {
@@ -355,6 +396,7 @@ function materialCost(options, chosen) {
   check(Array.isArray(chosen) && chosen.length <= options.length);
   const ids = new Set(chosen.map((item) => item?.id));
   check(ids.size === chosen.length);
+  const materialLines = [];
   let material = 0;
   let productionDays = 0;
   let readyDays = 0;
@@ -371,7 +413,14 @@ function materialCost(options, chosen) {
         item.count <= option.maxCount,
       `Välj mellan 1 och ${option.maxCount} exemplar.`,
     );
-    material += item.count * option.price;
+    const cost = item.count * option.price;
+    material += cost;
+    materialLines.push({
+      id: option.id,
+      name: option.name,
+      count: item.count,
+      cost,
+    });
     if (item.id === "btv_ready" || item.id === "btv_ready_audio")
       readyFilms += item.count;
     if (["btv_ready", "btv_ready_audio", "sb_ready"].includes(item.id)) {
@@ -382,7 +431,55 @@ function materialCost(options, chosen) {
   }
   check(readyFilms <= 10, "Välj högst 10 färdiga filmer totalt.");
   // Kampanjen kan starta med inskickat material medan nyproduktionen pågår.
-  return { material, leadDays: readyDays || productionDays };
+  return { material, materialLines, leadDays: readyDays || productionDays };
+}
+
+function fixedMonthly(campaign, stores, selection, material, media) {
+  const { fixedMonths, value, filmSeconds, includedMaterialPrice } = campaign;
+  check(
+    stores.length === 1 && !stores[0].hasCommission && !selection.willysDays,
+    "Fastpriset gäller för en Butiks-TV-butik utan provision.",
+  );
+  check(
+    !Object.keys(selection.schedules ?? {}).length &&
+      (selection.end
+        ? selection.end === monthEnd(selection.start, fixedMonths)
+        : selection.months === fixedMonths),
+    `Fastpriset kräver ${fixedMonths} sammanhängande månader utan egna scheman.`,
+  );
+  check(
+    selection.seconds === filmSeconds && !selection.tvSov && !selection.halfSov,
+    `Fastpriset kräver ${filmSeconds} sekunder och hel visningsandel.`,
+  );
+  const chosen = selection.materials;
+  check(
+    chosen?.length === 1 &&
+      chosen[0].id === "btv_ready_audio" &&
+      chosen[0].count === 1 &&
+      material === includedMaterialPrice,
+    "Välj en inskickad bild med ljudläggning och kvalitetssäkring för fastpriset.",
+  );
+  check(
+    !selection.discountPct &&
+      !selection.discountKr &&
+      !selection.tierMonths &&
+      !Object.keys(selection.tiers ?? {}).length &&
+      !Object.keys(selection.unitPrices ?? {}).length &&
+      selection.customTotal == null &&
+      selection.customMaterial == null,
+    "Fastpriset kan inte kombineras med rabatter, andra prisnivåer eller specialpriser.",
+  );
+  const net = fixedMonths * value - includedMaterialPrice;
+  check(
+    Number.isSafeInteger(net) && net >= 0 && net <= media,
+    "Kontrollera kampanjens prisunderlag.",
+  );
+  return {
+    total: media - net,
+    media: media - net,
+    commission: 0,
+    fixed: { monthly: value, months: fixedMonths, note: campaign.note },
+  };
 }
 
 function discountAmount(
@@ -390,6 +487,7 @@ function discountAmount(
   selection,
   role,
   flow,
+  stores,
   commission,
   regular,
   material,
@@ -400,6 +498,10 @@ function discountAmount(
       (c) => c.id === campaignId && (c.flow === flow || c.flow === "all"),
     );
     check(campaign, "Kampanjen gäller inte för ditt val.");
+    if (campaign.type === "fixed_monthly") {
+      check(flow === "butikstv");
+      return fixedMonthly(campaign, stores, selection, material, regular);
+    }
     const media = regular + (campaign.appliesToCommission ? commission : 0);
     const production = campaign.appliesToProduction ? material : 0;
     if (campaign.type === "fixed") {
@@ -449,7 +551,9 @@ function discountAmount(
 
 // Fördela avrundningen inom varje grupp så att rader och nettosummor stämmer
 // även för delveckor, dagväxling och rikspaket med många platser.
-function salesBreakdown(lines, items, media, commission, reduction) {
+function salesBreakdown(lines, quote, commission, reduction) {
+  const { items, media, material, total } = quote;
+  const percent = (amount, base) => (base ? (amount * 100) / base : null);
   function group(hasCommission, amount, discount) {
     const indices = items.flatMap((item, i) =>
       item.hasCommission === hasCommission && item.total != null ? [i] : [],
@@ -470,20 +574,31 @@ function salesBreakdown(lines, items, media, commission, reduction) {
         Math.round((line.gross ?? line.total) - line.total),
       );
       row.salesDiscount = savings - deducted;
+      row.volumeDiscountPct = percent(
+        row.volumeDiscount,
+        row.total + row.volumeDiscount,
+      );
+      row.salesDiscountPct = percent(row.salesDiscount, row.total);
       row.net = row.total - row.salesDiscount;
       allocated = subtotal;
       deducted = savings;
     }
     return amount - discount;
   }
+  const commissionNet = group(true, commission, reduction.commission);
+  const regularNet = group(
+    false,
+    media - commission,
+    reduction.media - reduction.commission,
+  );
+  const materialDiscount = reduction.total - reduction.media;
+  const materialNet = material - materialDiscount;
   return {
-    commissionNet: group(true, commission, reduction.commission),
-    regularNet: group(
-      false,
-      media - commission,
-      reduction.media - reduction.commission,
-    ),
-    materialDiscount: reduction.total - reduction.media,
+    commissionNet,
+    regularNet,
+    materialDiscount,
+    materialNet,
+    totalAdjustment: total - commissionNet - regularNet - materialNet,
   };
 }
 
@@ -538,6 +653,21 @@ export function calculateQuote({
     "Kontrollera filmlängden för valda butiker.",
   );
   check(!willysDays || tv);
+  if (selection.tvSov != null) {
+    check(
+      role === "admin" && tv && !willysDays && !halfSov,
+      "Egen visningsandel kräver administratör och ordinarie Butiks-TV.",
+    );
+  }
+  if (
+    tv &&
+    Array.isArray(selection.materials) &&
+    selection.materials.some((m) => m?.id === "prod_portalen")
+  )
+    check(
+      portalSeconds.includes(seconds),
+      "Portalen kräver 5, 8, 10 eller 15 sekunder.",
+    );
   if (selection.publicWillys != null)
     check(isStaff(role) && willysDays && selection.publicWillys === true);
   if (
@@ -586,8 +716,11 @@ export function calculateQuote({
     if (price != null)
       check(role === "admin" && Number.isSafeInteger(price) && price >= 0);
   }
+  const share =
+    selection.tvSov != null ? pricedTvShare(selection, pricing) : null;
   const params = {
     ...selection,
+    tvPriceFactor: share?.factor ?? 1,
     unitPrices,
     weeks: selection.ledEnd ? screenWeeks(selection) : weeks,
   };
@@ -643,22 +776,32 @@ export function calculateQuote({
     selection,
     role,
     flow,
+    stores,
     commission,
     media - commission,
     material,
   );
-  const total = customTotal ?? Math.max(0, media + material - reduction.total);
+  const regularTotal = media + material;
+  const total = customTotal ?? Math.max(0, regularTotal - reduction.total);
   check(Number.isSafeInteger(total));
   const result = {
     ...amounts,
+    metrics: campaignMetrics(stores, selection),
     quoteCount,
+    media,
     material,
-    discount: Math.max(0, media + material - total),
+    materialLines: costs.materialLines,
+    regularTotal,
+    discount: Math.max(0, regularTotal - total),
+    adjustment: total - regularTotal,
     total,
     leadDays: costs.leadDays,
     maxSeconds,
     materialOptions: options,
+    ...(reduction.fixed ? { fixed: reduction.fixed } : {}),
   };
+  if (share)
+    result.tvShare = { label: share.label, pricePercent: share.factor * 100 };
   if (isStaff(role)) {
     if (scheduledMonths) result.scheduledMonths = scheduledMonths;
     result.mediaDiscount = reduction.media;
@@ -686,13 +829,20 @@ export function calculateQuote({
         tierWarning: Boolean(tierWarning),
       }),
     );
-    result.breakdown = salesBreakdown(
-      lines,
-      result.items,
-      media,
-      commission,
-      reduction,
+    result.breakdown = salesBreakdown(lines, result, commission, reduction);
+    // Offertskyltar ingår i Storbild men särredovisas på kundofferten.
+    // Använd samma avrundade rader som i säljarkalkylen.
+    const signTotal = lines.reduce(
+      (sum, line, i) =>
+        line.store.mediaType === "storbild_offert"
+          ? sum + (result.items[i].total ?? 0)
+          : sum,
+      0,
     );
+    if (signTotal) {
+      result.signTotal = signTotal;
+      result.ledTotal = result.storbild_led - signTotal;
+    }
   }
   return result;
 }
@@ -724,6 +874,7 @@ function mixedAirtime(quote, indoorStores) {
 // selected campaign. Only return aggregate values for the alternatives.
 export function comparePeriods(input, quote) {
   const { stores, pricing, selection } = input;
+  if (quote.fixed) return { monthly: quote.fixed.monthly };
   const { willysDays, months } = selection;
   const weeks = selection.ledEnd ? screenWeeks(selection) : selection.weeks;
   if (
@@ -789,12 +940,23 @@ export function comparePeriods(input, quote) {
   const result = rates(quote, duration, ledWeeks);
   if (!led && duration < 1) result.shortPeriod = true;
   if (Object.keys(selection.schedules ?? {}).length) return result;
+  if (
+    tv ? duration === 12 : (!led || weeks === 52) && (!indoor || months === 12)
+  )
+    result.annualSelected = true;
   const annualAvailable = tv
     ? duration < 12 && pricing.standardPrices?.m12
     : (led && weeks < 52) || (indoor && months < 12);
   if (annualAvailable) {
     const annual = recalculate({ months: 12, weeks: 52 });
     result.annual = { ...rates(annual, 12, 52), total: annual.total };
+    if (!result.shortPeriod) {
+      for (const unit of ["weekly", "monthly"]) {
+        if (result[unit] == null) continue;
+        const saving = result[unit] - result.annual[unit];
+        if (saving > 10) (result.savings ??= {})[unit] = saving;
+      }
+    }
   }
   return result;
 }

@@ -18,8 +18,8 @@
           class="rounded px-2 py-1.5 text-xs"
           :class="
             radius === mil
-              ? 'bg-sky-200 text-neutral-950'
-              : 'bg-white/5 hover:bg-white/15'
+              ? 'office:bg-[#bae6fd] office:text-sky-900 bg-sky-200 text-neutral-950'
+              : 'office:bg-(--tint) bg-white/5 hover:bg-white/15'
           "
           :aria-pressed="radius === mil"
           @click="radius = mil"
@@ -31,7 +31,10 @@
     <p v-if="willys && tips.length" class="mt-3 text-xs text-amber-200">
       Om du lägger till en butik lämnar du rikspaketet och priset räknas om.
     </p>
-    <ul v-if="tips.length" class="mt-3 divide-y divide-white/10">
+    <ul
+      v-if="tips.length"
+      class="office:divide-(--line) mt-3 divide-y divide-white/10"
+    >
       <li
         v-for="{ store, km, closest, row } in tips"
         :key="store.id"
